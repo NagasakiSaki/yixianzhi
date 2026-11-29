@@ -366,4 +366,63 @@ test('universal providers: DashScope workspace URL, Google Gemini official, and 
   const oaHeaders = { 'X-AI-Provider': 'openai', 'X-AI-Api-Key': 'sk-openai-fake-key' };
   const oaParsed = cloud.parseByok(oaHeaders);
   assert.equal(oaParsed.imageModel, 'gpt-image-1');
+
+  // 4. DashScope 3-garment try-on (top + bottom + shoes) packs into <= 3 input images!
+  const dsHeaders = {
+    'X-AI-Provider': 'dashscope',
+    'X-AI-Api-Key': 'sk-ws-fake-workspace-key',
+    'X-AI-Base-Url': 'https://ws-demo.cn-beijing.maas.aliyuncs.com',
+  };
+  let seenDashImageCount = 0;
+  let seenDashPrompt = '';
+  mockHandler = async (url, opts) => {
+    if (url.includes('/chat/completions')) {
+      const b = JSON.parse(opts.body);
+      const txt = b.messages[0].content.find((c) => c.type === 'text').text;
+      const content = txt.includes('个人模特生成')
+        ? JSON.stringify({ pass: true, fail_reasons: [], primary_reason: 'ok', confidence: 0.99 })
+        : JSON.stringify({ status: 'passed', reason: 'ok', suggestions: { category: '上衣', color: '蓝', warmth: 'light' } });
+      return new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.includes('/multimodal-generation/generation')) {
+      const b = JSON.parse(opts.body);
+      const parts = b.input.messages[0].content;
+      seenDashImageCount = parts.filter((p) => p.image).length;
+      seenDashPrompt = parts.find((p) => p.text).text;
+      return new Response(JSON.stringify({
+        output: { choices: [{ message: { content: [{ image: 'https://cdn.example.com/tryon.png' }] } }] },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url === 'https://cdn.example.com/tryon.png') {
+      const buf = Buffer.from(personImg.split(',')[1], 'base64');
+      return new Response(buf, { status: 200, headers: { 'Content-Type': 'image/png' } });
+    }
+    throw new Error('Unexpected URL: ' + url);
+  };
+  const pDs = await waitOp((await (await api('POST', '/api/ai/operations', { actionId: crypto.randomUUID(), kind: 'INSPECT', input: { image: personRef, purpose: 'person', target: 'full_body' } }, dsHeaders)).json()).operationId);
+  const tDs = await waitOp((await (await api('POST', '/api/ai/operations', { actionId: crypto.randomUUID(), kind: 'INSPECT', input: { image: garmentRef, purpose: 'garment', target: '上衣' } }, dsHeaders)).json()).operationId);
+  const bDs = await waitOp((await (await api('POST', '/api/ai/operations', { actionId: crypto.randomUUID(), kind: 'INSPECT', input: { image: garmentRef, purpose: 'garment', target: '下装' } }, dsHeaders)).json()).operationId);
+  const sDs = await waitOp((await (await api('POST', '/api/ai/operations', { actionId: crypto.randomUUID(), kind: 'INSPECT', input: { image: garmentRef, purpose: 'garment', target: '鞋子' } }, dsHeaders)).json()).operationId);
+  const dsTryon = await waitOp((await (await api('POST', '/api/ai/operations', {
+    actionId: crypto.randomUUID(),
+    kind: 'TRYON',
+    input: {
+      modelImage: personRef,
+      modelId: 'm1',
+      inspectionId: pDs.operationId,
+      items: [
+        { id: 'ds-top', category: '上衣', image: garmentRef, inspectionId: tDs.operationId },
+        { id: 'ds-bot', category: '下装', image: garmentRef, inspectionId: bDs.operationId },
+        { id: 'ds-shoe', category: '鞋子', image: garmentRef, inspectionId: sDs.operationId },
+      ],
+      scene: '日常',
+      context: { date: '2026-11-30', scene: '日常', temperature: null },
+    },
+  }, dsHeaders)).json()).operationId);
+  assert.equal(dsTryon.status, 'done');
+  assert.equal(seenDashImageCount, 3);
+  assert.match(seenDashPrompt, /白底套装平铺参考图/);
 });

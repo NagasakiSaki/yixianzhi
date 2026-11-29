@@ -257,6 +257,30 @@ const CloudDirect = window.CloudDirect = (() => {
     return c.toDataURL('image/jpeg', 0.92);
   }
 
+  /* Pack two garments (e.g. top + bottom) vertically onto one crisp white flat-lay sheet
+     so providers capped at 3 input images (like DashScope qwen-image-3.0) can try on
+     full 3-piece outfits (model + top/bottom sheet + shoes) in a single API call. */
+  async function composeOutfitSheet(topDataUrl, bottomDataUrl) {
+    const [topIm, botIm] = await Promise.all([loadImage(topDataUrl), loadImage(bottomDataUrl)]);
+    const W = 768, H = 1024, pad = 28, halfH = Math.floor((H - pad * 3) / 2);
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    const drawInBox = (im, yTop) => {
+      const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
+      const maxW = W - pad * 2;
+      const scale = Math.min(maxW / iw, halfH / ih);
+      const dw = Math.round(iw * scale), dh = Math.round(ih * scale);
+      const dx = Math.floor((W - dw) / 2), dy = yTop + Math.floor((halfH - dh) / 2);
+      ctx.drawImage(im, dx, dy, dw, dh);
+    };
+    drawInBox(topIm, pad);
+    drawInBox(botIm, pad * 2 + halfH);
+    return c.toDataURL('image/jpeg', 0.92);
+  }
+
   async function standardizeCutout(srcDataUrl, targetW, targetH) {
     const im = await loadImage(srcDataUrl);
     const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
@@ -351,8 +375,10 @@ const CloudDirect = window.CloudDirect = (() => {
     return `请把图片中的${cat}单件提取出来，生成一张纯白色背景的商品平铺展示图。要求忠实保留原图的材质细节、版型、颜色和印花图案；单品居中占画面约80%，四周留白，背景必须纯白，画面只有这一件${cat}，不要人物、道具、阴影、文字或水印；被遮挡部位自然补全。`;
   }
 
-  function buildTryonPrompt(garments, scene, context) {
-    const listDesc = garments.map((g, i) => `第${i + 2}张是${g.label}`).join('，');
+  function buildTryonPrompt(garments, scene, context, combinedTopBottom = false) {
+    const listDesc = combinedTopBottom
+      ? '第2张是白底套装平铺参考图（上方是要穿的上衣，下方是要穿的下装），第3张是要穿的鞋子'
+      : garments.map((g, i) => `第${i + 2}张是${g.label}`).join('，');
     const wearDesc = garments.map((g) => `这${g.label === '鞋子' ? '双' : '件'}${g.label}`).join('、');
     const cats = new Set(garments.map((g) => g.label));
     const keep = [];
@@ -633,8 +659,17 @@ const CloudDirect = window.CloudDirect = (() => {
       if (shoes) garments.push({ label: '鞋子', img: await flattenForTryon(shoes.dataUrl) });
       if (!garments.length) throw new Error('请至少选择一件衣物');
 
-      const prompt = buildTryonPrompt(garments, meta.scene, meta.context);
-      const image = await callImage(cfg, prompt, [modelDataUrl, ...garments.map((g) => g.img)]);
+      let refImages = [modelDataUrl, ...garments.map((g) => g.img)];
+      let combinedTopBottom = false;
+      // DashScope qwen-image-* models accept at most 3 input images: pack top + bottom into one sheet
+      if (cfg.provider === 'dashscope' && refImages.length > 3 && top && bottom && shoes) {
+        const sheet = await composeOutfitSheet(garments[0].img, garments[1].img);
+        refImages = [modelDataUrl, sheet, garments[2].img];
+        combinedTopBottom = true;
+      }
+
+      const prompt = buildTryonPrompt(garments, meta.scene, meta.context, combinedTopBottom);
+      const image = await callImage(cfg, prompt, refImages);
       return { image, mock: false };
     },
 

@@ -369,6 +369,25 @@ async function flattenForTryon(dataUrl) {
   return 'data:image/jpeg;base64,' + flat.toString('base64');
 }
 
+async function composeOutfitSheet(topDataUrl, bottomDataUrl) {
+  const W = 768, H = 1024, pad = 28, halfH = Math.floor((H - pad * 3) / 2), maxW = W - pad * 2;
+  const fit = async (dataUrl) => {
+    const { b } = decodeImage(dataUrl);
+    const buf = await sharp(b).flatten({ background: { r: 255, g: 255, b: 255 } }).resize(maxW, halfH, { fit: 'inside' }).png().toBuffer();
+    const meta = await sharp(buf).metadata();
+    return { buf, width: meta.width, height: meta.height };
+  };
+  const [t, b] = await Promise.all([fit(topDataUrl), fit(bottomDataUrl)]);
+  const out = await sharp({ create: { width: W, height: H, channels: 3, background: { r: 255, g: 255, b: 255 } } })
+    .composite([
+      { input: t.buf, left: Math.floor((W - t.width) / 2), top: pad + Math.floor((halfH - t.height) / 2) },
+      { input: b.buf, left: Math.floor((W - b.width) / 2), top: pad * 2 + halfH + Math.floor((halfH - b.height) / 2) },
+    ])
+    .jpeg({ quality: 92 })
+    .toBuffer();
+  return 'data:image/jpeg;base64,' + out.toString('base64');
+}
+
 function toGeminiParts(prompt, images = []) {
   const parts = images.map((url) => {
     const { b, mime } = decodeImage(url);
@@ -595,8 +614,15 @@ async function runTryon(cfg, input) {
   if (shoes) garments.push({ label: '鞋子', img: await flattenForTryon(shoes.image) });
   if (!garments.length) throw control.fail('请至少选择一件衣物', 400);
 
-  const prompt = tryonPrompt({ garments, scene: input.scene, context: input.context });
-  const images = [input.modelImage, ...garments.map((g) => g.img)];
+  let images = [input.modelImage, ...garments.map((g) => g.img)];
+  let combinedTopBottom = false;
+  if (cfg.provider === 'dashscope' && images.length > 3 && top && bottom && shoes) {
+    const sheet = await composeOutfitSheet(garments[0].img, garments[1].img);
+    images = [input.modelImage, sheet, garments[2].img];
+    combinedTopBottom = true;
+  }
+
+  const prompt = tryonPrompt({ garments, scene: input.scene, context: input.context, combinedTopBottom });
   const outImage = await generateCloudImage(cfg, prompt, images);
   await inspectImage(outImage);
   return { image: outImage };

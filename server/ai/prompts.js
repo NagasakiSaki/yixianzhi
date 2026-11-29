@@ -151,8 +151,10 @@ function garmentInspectPrompt(target) {
 }
 
 /* 增强版虚拟试穿提示词（融合场景/温度上下文与未选部位锁定） */
-function tryonPrompt({ garments, scene, context }) {
-  const listDesc = garments.map((g, i) => `第${i + 2}张是${g.label}`).join("，");
+function tryonPrompt({ garments, scene, context, combinedTopBottom = false }) {
+  const listDesc = combinedTopBottom
+    ? "第2张是白底套装平铺参考图（上方是要穿的上衣，下方是要穿的下装），第3张是要穿的鞋子"
+    : garments.map((g, i) => `第${i + 2}张是${g.label}`).join("，");
   const wearDesc = garments.map((g) => `这${g.label === "鞋子" ? "双" : "件"}${g.label}`).join("、");
   const cats = new Set(garments.map((g) => g.label));
   const keepParts = [];
