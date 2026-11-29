@@ -182,20 +182,24 @@
     const status = $('#cloudTestStatus'), btn = $('#btnCloudTest');
     const cfg = readCloudForm();
     if (!cfg.apiKey) { toast('请先输入 API Key'); return; }
-    if (AppAPI.demo) { status.textContent = '当前为本地演示模式，连接衣先知后端后即可检测云端接口。'; return; }
     btn.disabled = true; status.textContent = '正在测试云端接口连通性…';
     try {
       if (cfg.provider === 'openai_compat') {
         const u = new URL(cfg.baseUrl);
         if (u.protocol !== 'https:') throw Error('自定义接口仅支持 HTTPS');
       }
-      const r = await AppAPI.request('/api/ai/cloud/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...AIConfig.headers(cfg) },
-        body: '{}',
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw Error(data.error || ('HTTP ' + r.status));
+      let data;
+      if (AppAPI.demo && window.CloudDirect) {
+        data = await CloudDirect.testConnection(cfg);
+      } else {
+        const r = await AppAPI.request('/api/ai/cloud/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...AIConfig.headers(cfg) },
+          body: '{}',
+        });
+        data = await r.json().catch(() => ({}));
+        if (!r.ok) throw Error(data.error || ('HTTP ' + r.status));
+      }
       status.textContent = `连接成功：${data.label}（视觉 ${data.visionModel} / 生图 ${data.imageModel}）`;
     } catch (e) {
       status.textContent = '测试失败：' + e.message;
