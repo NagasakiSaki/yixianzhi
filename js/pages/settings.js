@@ -117,3 +117,90 @@
   analytics.addEventListener('change',async()=>{analytics.disabled=true;try{await Consent.set('analytics',analytics.checked);}catch(e){toast(e.message);}finally{await refreshConsent();analytics.disabled=false;}});
   refreshConsent();
   renderRows();
+
+  /* 云端 AI 密钥配置（BYOK，仅存于本机） */
+  let selectedProvider = 'openrouter';
+  function renderCloudSummary() {
+    const el = $('#cloudAIVal');
+    if (!el || !window.AIConfig) return;
+    const sum = AIConfig.summary();
+    el.textContent = sum || '未配置';
+    el.classList.toggle('add', !sum);
+  }
+  function selectProvider(p) {
+    selectedProvider = AIConfig.PROVIDERS[p] ? p : 'openrouter';
+    $$('#cloudProviderPicks .pick').forEach(b => b.classList.toggle('active', b.dataset.provider === selectedProvider));
+    const meta = AIConfig.PROVIDERS[selectedProvider];
+    $('#cloudBaseWrap').hidden = selectedProvider !== 'openai_compat';
+    $('#cloudVisionModel').placeholder = '默认：' + meta.visionModel;
+    $('#cloudImageModel').placeholder = '默认：' + meta.imageModel;
+  }
+  function readCloudForm() {
+    return {
+      provider: selectedProvider,
+      apiKey: $('#cloudApiKey').value.trim(),
+      baseUrl: $('#cloudBaseUrl').value.trim(),
+      visionModel: $('#cloudVisionModel').value.trim(),
+      imageModel: $('#cloudImageModel').value.trim(),
+      cutoutKey: $('#cloudCutoutKey').value.trim(),
+    };
+  }
+  $$('#cloudProviderPicks .pick').forEach(b => b.addEventListener('click', () => selectProvider(b.dataset.provider)));
+  $('#btnCloudAI').addEventListener('click', () => {
+    const cur = AIConfig.get();
+    selectProvider(cur.provider || 'openrouter');
+    $('#cloudApiKey').value = cur.apiKey || '';
+    $('#cloudBaseUrl').value = cur.baseUrl || '';
+    $('#cloudVisionModel').value = cur.visionModel || '';
+    $('#cloudImageModel').value = cur.imageModel || '';
+    $('#cloudCutoutKey').value = cur.cutoutKey || '';
+    $('#cloudTestStatus').textContent = cur.apiKey ? ('当前已保存 Key：' + AIConfig.mask(cur.apiKey)) : '';
+    openSheet('sheetCloudAI');
+  });
+  $('#btnCloudSave').addEventListener('click', () => {
+    try {
+      const saved = AIConfig.set(readCloudForm());
+      renderCloudSummary();
+      closeSheet('sheetCloudAI');
+      toast(saved.apiKey || saved.cutoutKey ? '云端 AI 配置已保存在本机' : '已清除本机 AI 配置');
+    } catch (e) {
+      toast(e.message || '配置格式有误');
+    }
+  });
+  $('#btnCloudClear').addEventListener('click', () => {
+    AIConfig.clear();
+    renderCloudSummary();
+    $('#cloudApiKey').value = '';
+    $('#cloudBaseUrl').value = '';
+    $('#cloudVisionModel').value = '';
+    $('#cloudImageModel').value = '';
+    $('#cloudCutoutKey').value = '';
+    $('#cloudTestStatus').textContent = '已清除本机密钥';
+    toast('已清除本机密钥');
+  });
+  $('#btnCloudTest').addEventListener('click', async () => {
+    const status = $('#cloudTestStatus'), btn = $('#btnCloudTest');
+    const cfg = readCloudForm();
+    if (!cfg.apiKey) { toast('请先输入 API Key'); return; }
+    if (AppAPI.demo) { status.textContent = '当前为本地演示模式，连接衣先知后端后即可检测云端接口。'; return; }
+    btn.disabled = true; status.textContent = '正在测试云端接口连通性…';
+    try {
+      if (cfg.provider === 'openai_compat') {
+        const u = new URL(cfg.baseUrl);
+        if (u.protocol !== 'https:') throw Error('自定义接口仅支持 HTTPS');
+      }
+      const r = await AppAPI.request('/api/ai/cloud/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...AIConfig.headers(cfg) },
+        body: '{}',
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw Error(data.error || ('HTTP ' + r.status));
+      status.textContent = `连接成功：${data.label}（视觉 ${data.visionModel} / 生图 ${data.imageModel}）`;
+    } catch (e) {
+      status.textContent = '测试失败：' + e.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  renderCloudSummary();

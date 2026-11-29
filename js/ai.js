@@ -20,7 +20,7 @@ const AI = {
     }throw Error('任务仍在处理，可稍后在试穿记录查看');
   },
   async capabilities(){if(AppAPI.demo)return {TRYON:{available:false,reason:'本地模式仅支持搭配拼图'},CUTOUT:{available:false,reason:'本地模式未连接图片处理服务'},INSPECT:{available:false},RECOMMEND:{available:false}};
-    try{const r=await AppAPI.request('/api/ai/capabilities');if(!r.ok)throw Error();return (await r.json()).capabilities;}catch{return Object.fromEntries(['TRYON','CUTOUT','INSPECT','RECOMMEND'].map(k=>[k,{available:false,reason:'AI 服务暂时无法连接'}]));}},
+    try{const r=await AppAPI.request('/api/ai/capabilities',{headers:window.AIConfig?AIConfig.headers():{}});if(!r.ok)throw Error();return (await r.json()).capabilities;}catch{return Object.fromEntries(['TRYON','CUTOUT','INSPECT','RECOMMEND'].map(k=>[k,{available:false,reason:'AI 服务暂时无法连接'}]));}},
   async requireCapability(kind){const guard=this.guard(),cap=(await this.capabilities())[kind];guard();if(!cap?.available)throw Error(cap?.reason||'此 AI 功能暂不可用');},
   async inspect(image,purpose,target){const r=await this.operation('INSPECT',{image,purpose,target});if(r.inspection!=='passed')throw Error((r.inspection==='needs_selection'?'照片里有多件衣物或多个人，请换一张只拍一件衣服或一个人的照片。':'这张照片不适合继续处理。')+(r.reason||''));return r.operationId;},
   async cutout(item){const guard=this.guard();await this.requireCapability('CUTOUT');guard();if(!confirm('先检查照片，再去背景；这两步都可能消耗额度。有可复用的检查结果时会直接使用；重新检查仍可能消耗额度。继续？'))throw Object.assign(Error('已取消'),{handled:true});
@@ -43,6 +43,7 @@ const AI = {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(sid ? { "X-Sid": sid } : {}),
           "X-Page": location.pathname.split("/").pop() || "",
+          ...(window.AIConfig ? AIConfig.headers() : {}),
         },
         body: JSON.stringify(body),
         signal: ctrl.signal,
