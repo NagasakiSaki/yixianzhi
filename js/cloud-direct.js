@@ -1,8 +1,16 @@
-/* Standalone APK / local-mode direct cloud AI client.
+/* Universal Standalone APK / local-mode direct cloud AI client.
+   Supports Aliyun Bailian (public & workspace), OpenRouter, Google Gemini official,
+   OpenAI official (/images/edits), and arbitrary OpenAI-compatible relays.
    Uses Android CapacitorHttp when available to bypass WebView CORS cleanly,
    and HTML5 Canvas for white-background flood-fill removal & garment standardization. */
 const CloudDirect = window.CloudDirect = (() => {
   const PROVIDERS = {
+    dashscope: {
+      label: '阿里云百炼',
+      visionModel: 'qwen3.6-flash',
+      imageModel: 'qwen-image-3.0',
+      recommendModel: 'qwen3.6-flash',
+    },
     openrouter: {
       label: 'OpenRouter',
       chatUrl: 'https://openrouter.ai/api/v1/chat/completions',
@@ -11,17 +19,24 @@ const CloudDirect = window.CloudDirect = (() => {
       imageModel: 'google/gemini-3.1-flash-image',
       recommendModel: 'qwen/qwen3.6-flash',
     },
-    dashscope: {
-      label: '阿里云百炼',
-      chatUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
-      modelsUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1/models',
-      imageEditUrl: 'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation',
-      visionModel: 'qwen-vl-max',
-      imageModel: 'qwen-image-edit',
-      recommendModel: 'qwen-plus',
+    gemini: {
+      label: 'Google Gemini',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      visionModel: 'gemini-2.5-flash',
+      imageModel: 'gemini-2.5-flash-image',
+      recommendModel: 'gemini-2.5-flash',
+    },
+    openai: {
+      label: 'OpenAI 官方',
+      chatUrl: 'https://api.openai.com/v1/chat/completions',
+      modelsUrl: 'https://api.openai.com/v1/models',
+      imageEditUrl: 'https://api.openai.com/v1/images/edits',
+      visionModel: 'gpt-4o-mini',
+      imageModel: 'gpt-image-1',
+      recommendModel: 'gpt-4o-mini',
     },
     openai_compat: {
-      label: '自定义兼容',
+      label: '自定义中转 / 兼容',
       visionModel: 'gpt-4o-mini',
       imageModel: 'gpt-image-1',
       recommendModel: 'gpt-4o-mini',
@@ -37,13 +52,21 @@ const CloudDirect = window.CloudDirect = (() => {
     const apiKey = String(raw.apiKey || '').trim();
     const cutoutKey = String(raw.cutoutKey || '').trim();
     let baseUrl = '';
+    const rawBase = String(raw.baseUrl || '').trim();
     if (provider === 'openai_compat') {
       let u;
-      try { u = new URL(String(raw.baseUrl || '').trim()); } catch { throw new Error('自定义接口地址无效'); }
+      try { u = new URL(/^https?:\/\//i.test(rawBase) ? rawBase : ('https://' + rawBase)); } catch { throw new Error('自定义接口地址无效'); }
       if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash || PRIVATE_HOST_RE.test(u.hostname)) {
         throw new Error('自定义接口仅支持公网 HTTPS 地址');
       }
       baseUrl = u.href.replace(/\/+$/, '');
+    } else if (provider === 'dashscope' && rawBase) {
+      let u;
+      try { u = new URL(/^https?:\/\//i.test(rawBase) ? rawBase : ('https://' + rawBase)); } catch { throw new Error('百炼专属域名无效'); }
+      if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash || PRIVATE_HOST_RE.test(u.hostname)) {
+        throw new Error('百炼专属域名仅支持公网 HTTPS 地址');
+      }
+      baseUrl = u.origin;
     }
     return {
       provider,
@@ -57,16 +80,33 @@ const CloudDirect = window.CloudDirect = (() => {
     };
   }
 
+  function dashscopeOrigin(cfg) {
+    return cfg.baseUrl || 'https://dashscope.aliyuncs.com';
+  }
+
+  function compatRoot(cfg) {
+    return cfg.baseUrl.replace(/\/chat\/completions$/i, '').replace(/\/+$/, '');
+  }
+
   function chatUrl(cfg) {
     if (cfg.provider === 'openai_compat') {
-      return cfg.baseUrl.endsWith('/chat/completions') ? cfg.baseUrl : cfg.baseUrl + '/chat/completions';
+      return cfg.baseUrl.endsWith('/chat/completions') ? cfg.baseUrl : compatRoot(cfg) + '/chat/completions';
     }
+    if (cfg.provider === 'dashscope') return dashscopeOrigin(cfg) + '/compatible-mode/v1/chat/completions';
     return PROVIDERS[cfg.provider].chatUrl;
   }
 
   function modelsUrl(cfg) {
-    if (cfg.provider === 'openai_compat') return cfg.baseUrl + '/models';
+    if (cfg.provider === 'openai_compat') return compatRoot(cfg) + '/models';
+    if (cfg.provider === 'dashscope') return dashscopeOrigin(cfg) + '/compatible-mode/v1/models';
+    if (cfg.provider === 'gemini') return PROVIDERS.gemini.baseUrl + '/models?key=' + encodeURIComponent(cfg.apiKey);
     return PROVIDERS[cfg.provider].modelsUrl;
+  }
+
+  function imageEditUrl(cfg) {
+    if (cfg.provider === 'openai') return PROVIDERS.openai.imageEditUrl;
+    if (cfg.provider === 'openai_compat') return compatRoot(cfg) + '/images/edits';
+    return null;
   }
 
   function authHeaders(cfg) {
@@ -86,12 +126,23 @@ const CloudDirect = window.CloudDirect = (() => {
     return JSON.parse(t);
   }
 
+  function pickRecommendedModels(modelIds) {
+    const ids = (modelIds || []).map(String);
+    const visionPrefs = ['qwen3.6-flash', 'qwen3-vl-plus', 'qwen-vl-plus', 'qwen-vl-max', 'gemini-2.5-flash', 'gpt-4o-mini'];
+    const imagePrefs = ['qwen-image-3.0', 'qwen-image-2.0', 'qwen-image-edit', 'qwen-image-3.0-pro', 'gemini-2.5-flash-image', 'google/gemini-3.1-flash-image', 'gpt-image-1'];
+    const findBest = (prefs, re) => prefs.find((p) => ids.includes(p)) || ids.find((id) => re.test(id)) || null;
+    return {
+      visionModel: findBest(visionPrefs, /(qwen3?\.\d+-flash|qwen.*vl|gemini.*flash|gpt-4o)/i),
+      imageModel: findBest(imagePrefs, /(qwen-image|gemini.*image|gpt-image|wan.*image)/i),
+    };
+  }
+
   async function nativeHttp({ url, method = 'POST', headers = {}, body = null, responseType = 'json', timeoutMs = 120000 }) {
     const capHttp = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()
       ? window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorHttp
       : null;
 
-    if (capHttp && typeof capHttp.request === 'function') {
+    if (capHttp && typeof capHttp.request === 'function' && !(body instanceof FormData)) {
       const res = await capHttp.request({
         url,
         method,
@@ -107,7 +158,7 @@ const CloudDirect = window.CloudDirect = (() => {
     const resp = await fetch(url, {
       method,
       headers,
-      ...(body !== null ? { body: typeof body === 'string' ? body : JSON.stringify(body) } : {}),
+      ...(body !== null ? { body: (body instanceof FormData || typeof body === 'string') ? body : JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (responseType === 'blob') {
@@ -123,6 +174,52 @@ const CloudDirect = window.CloudDirect = (() => {
     let data = text;
     try { data = JSON.parse(text); } catch {}
     return { status: resp.status, headers: {}, data };
+  }
+
+  async function downloadImageUrl(imgUrl) {
+    let u;
+    try { u = new URL(imgUrl); } catch { throw new Error('模型返回了无效的图片地址'); }
+    if (u.protocol !== 'https:' || PRIVATE_HOST_RE.test(u.hostname)) throw new Error('拒绝下载非公网 HTTPS 图片');
+    const dl = await nativeHttp({ url: u.href, method: 'GET', responseType: 'blob', timeoutMs: 30000 });
+    if (dl.status < 200 || dl.status >= 300 || !dl.data) throw new Error('下载生成图片失败');
+    const ct = (dl.headers['content-type'] || dl.headers['Content-Type'] || 'image/png').split(';')[0];
+    return `data:${ct};base64,${String(dl.data).replace(/\s+/g, '')}`;
+  }
+
+  async function extractChatImage(msg) {
+    if (!msg) return null;
+    let img = msg.images?.[0]?.image_url?.url || null;
+    if (!img && Array.isArray(msg.content)) {
+      const part = msg.content.find((p) => (p?.type === 'image_url' && p.image_url?.url) || p?.inline_data?.data);
+      if (part?.image_url?.url) img = part.image_url.url;
+      else if (part?.inline_data?.data) img = `data:${part.inline_data.mime_type || 'image/png'};base64,${part.inline_data.data}`;
+    }
+    if (!img && typeof msg.content === 'string') {
+      const dm = msg.content.match(/data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+/);
+      if (dm) img = dm[0];
+      else {
+        const md = msg.content.match(/!\[[^\]]*\]\((https:\/\/[^\s)]+)\)/);
+        if (md) img = md[1];
+      }
+    }
+    if (!img) return null;
+    if (img.startsWith('data:')) return img;
+    if (img.startsWith('https://')) return downloadImageUrl(img);
+    return null;
+  }
+
+  function dataUrlToParts(dataUrl) {
+    const m = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(dataUrl);
+    if (!m) throw new Error('图片格式无效');
+    return { mime: m[1], base64: m[2] };
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    const { mime, base64 } = dataUrlToParts(dataUrl);
+    const bin = atob(base64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return { blob: new Blob([arr], { type: mime }), mime };
   }
 
   async function resolveDataUrl(src) {
@@ -160,7 +257,6 @@ const CloudDirect = window.CloudDirect = (() => {
     return c.toDataURL('image/jpeg', 0.92);
   }
 
-  /* Canvas border-seeded flood-fill white background removal + tight trim + 84% centered PNG. */
   async function standardizeCutout(srcDataUrl, targetW, targetH) {
     const im = await loadImage(srcDataUrl);
     const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
@@ -218,7 +314,6 @@ const CloudDirect = window.CloudDirect = (() => {
       ctx.putImageData(imgData, 0, 0);
     }
 
-    // Tight alpha bounding box
     let minX = w, minY = h, maxX = -1, maxY = -1;
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
@@ -273,12 +368,41 @@ const CloudDirect = window.CloudDirect = (() => {
     return `第1张是目标人物全身照。${listDesc}。请生成第1张人物同时穿着${wearDesc}的高清写实全身照。要求：1.完整锁定第1张人物的面部五官、发型、身材、站姿、手势、背景与光线不变；2.忠实还原每件参考单品的颜色、版型、印花与面料质感，自然贴合人体并有真实褶皱与阴影；3.鞋子自然穿在双脚上并有地面阴影；4.${keepRule}5.${ctxNote}输出无水印无拼贴痕迹的写实全身照片。`;
   }
 
-  async function callChat(cfg, model, messages, timeoutMs = 60000) {
+  function geminiParts(prompt, images = []) {
+    return [
+      ...images.map((url) => {
+        const { mime, base64 } = dataUrlToParts(url);
+        return { inlineData: { mimeType: mime, data: base64 } };
+      }),
+      { text: prompt },
+    ];
+  }
+
+  async function callChat(cfg, model, prompt, images = [], timeoutMs = 60000) {
+    if (cfg.provider === 'gemini') {
+      const url = `${PROVIDERS.gemini.baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+      const res = await nativeHttp({
+        url,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: { contents: [{ role: 'user', parts: geminiParts(prompt, images) }] },
+        responseType: 'json',
+        timeoutMs,
+      });
+      const d = typeof res.data === 'string' ? parseJson(res.data) : (res.data || {});
+      if (res.status < 200 || res.status >= 300 || d.error) {
+        throw new Error('Gemini 调用失败：' + (d.error?.message || ('HTTP ' + res.status)));
+      }
+      return (d.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
+    }
+    const content = images.length
+      ? [...images.map((url) => ({ type: 'image_url', image_url: { url } })), { type: 'text', text: prompt }]
+      : prompt;
     const res = await nativeHttp({
       url: chatUrl(cfg),
       method: 'POST',
       headers: authHeaders(cfg),
-      body: { model, messages, max_tokens: 1536 },
+      body: { model, messages: [{ role: 'user', content }], max_tokens: 1536 },
       responseType: 'json',
       timeoutMs,
     });
@@ -289,32 +413,36 @@ const CloudDirect = window.CloudDirect = (() => {
     return d.choices?.[0]?.message?.content || '';
   }
 
-  async function callImage(cfg, prompt, images) {
-    if (cfg.provider === 'dashscope') {
-      const res = await nativeHttp({
-        url: PROVIDERS.dashscope.imageEditUrl,
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + cfg.apiKey, 'Content-Type': 'application/json' },
-        body: {
-          model: cfg.imageModel,
-          input: { messages: [{ role: 'user', content: [...images.map((image) => ({ image })), { text: prompt }] }] },
-          parameters: { n: 1, watermark: false, prompt_extend: false },
-        },
-        responseType: 'json',
-        timeoutMs: 120000,
-      });
-      const d = typeof res.data === 'string' ? parseJson(res.data) : (res.data || {});
-      if (res.status < 200 || res.status >= 300 || d.code) {
-        throw new Error('百炼生图失败：' + (d.message || d.code || ('HTTP ' + res.status)));
-      }
-      const imgUrl = d.output?.choices?.[0]?.message?.content?.find((c) => c.image)?.image;
-      if (!imgUrl) throw new Error('百炼未返回图片');
-      const dl = await nativeHttp({ url: imgUrl, method: 'GET', responseType: 'blob', timeoutMs: 30000 });
-      if (dl.status < 200 || dl.status >= 300 || !dl.data) throw new Error('下载生成图片失败');
-      const ct = (dl.headers['content-type'] || dl.headers['Content-Type'] || 'image/png').split(';')[0];
-      return `data:${ct};base64,${String(dl.data).replace(/\s+/g, '')}`;
+  async function callOpenAIImageEdit(cfg, prompt, images) {
+    const endpoint = imageEditUrl(cfg);
+    if (!endpoint) throw new Error('当前服务商不支持 /images/edits');
+    const form = new FormData();
+    form.append('model', cfg.imageModel);
+    form.append('prompt', prompt);
+    images.forEach((dataUrl, idx) => {
+      const { blob, mime } = dataUrlToBlob(dataUrl);
+      const ext = mime === 'image/png' ? 'png' : 'jpg';
+      form.append(images.length > 1 ? 'image[]' : 'image', blob, `img_${idx}.${ext}`);
+    });
+    const res = await nativeHttp({
+      url: endpoint,
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + cfg.apiKey },
+      body: form,
+      responseType: 'json',
+      timeoutMs: 120000,
+    });
+    const d = typeof res.data === 'string' ? parseJson(res.data) : (res.data || {});
+    if (res.status < 200 || res.status >= 300 || d.error) {
+      throw new Error('图像编辑接口失败：' + (d.error?.message || ('HTTP ' + res.status)));
     }
+    const item = d.data?.[0];
+    if (item?.b64_json) return 'data:image/png;base64,' + item.b64_json;
+    if (item?.url) return downloadImageUrl(item.url);
+    throw new Error('图像编辑接口未返回有效图片');
+  }
 
+  async function callChatImage(cfg, prompt, images) {
     const content = [
       ...images.map((url) => ({ type: 'image_url', image_url: { url } })),
       { type: 'text', text: prompt },
@@ -331,14 +459,65 @@ const CloudDirect = window.CloudDirect = (() => {
     if (res.status < 200 || res.status >= 300 || d.error) {
       throw new Error('云端生图失败：' + (d.error?.message || ('HTTP ' + res.status)));
     }
-    const msg = d.choices?.[0]?.message || {};
-    let img = msg.images?.[0]?.image_url?.url || null;
-    if (!img && Array.isArray(msg.content)) {
-      const part = msg.content.find((p) => p?.type === 'image_url' && p.image_url?.url);
-      img = part?.image_url?.url || null;
-    }
+    const img = await extractChatImage(d.choices?.[0]?.message);
     if (!img) throw new Error('云端模型未返回有效图片');
     return img;
+  }
+
+  async function callImage(cfg, prompt, images) {
+    if (cfg.provider === 'dashscope') {
+      const res = await nativeHttp({
+        url: dashscopeOrigin(cfg) + '/api/v1/services/aigc/multimodal-generation/generation',
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + cfg.apiKey, 'Content-Type': 'application/json' },
+        body: {
+          model: cfg.imageModel,
+          input: { messages: [{ role: 'user', content: [...images.map((image) => ({ image })), { text: prompt }] }] },
+          parameters: { n: 1, watermark: false, prompt_extend: false },
+        },
+        responseType: 'json',
+        timeoutMs: 120000,
+      });
+      const d = typeof res.data === 'string' ? parseJson(res.data) : (res.data || {});
+      if (res.status < 200 || res.status >= 300 || d.code) {
+        throw new Error('百炼生图失败：' + (d.message || d.code || ('HTTP ' + res.status)));
+      }
+      const imgUrl = d.output?.choices?.[0]?.message?.content?.find((c) => c.image)?.image;
+      if (!imgUrl) throw new Error('百炼未返回图片');
+      return downloadImageUrl(imgUrl);
+    }
+    if (cfg.provider === 'gemini') {
+      const url = `${PROVIDERS.gemini.baseUrl}/models/${encodeURIComponent(cfg.imageModel)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+      const res = await nativeHttp({
+        url,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: {
+          contents: [{ role: 'user', parts: geminiParts(prompt, images) }],
+          generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
+        },
+        responseType: 'json',
+        timeoutMs: 120000,
+      });
+      const d = typeof res.data === 'string' ? parseJson(res.data) : (res.data || {});
+      if (res.status < 200 || res.status >= 300 || d.error) {
+        throw new Error('Gemini 生图失败：' + (d.error?.message || ('HTTP ' + res.status)));
+      }
+      const imgPart = (d.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
+      if (!imgPart) throw new Error('Gemini 未返回有效图片');
+      return `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`;
+    }
+    if (cfg.provider === 'openai') return callOpenAIImageEdit(cfg, prompt, images);
+    if (cfg.provider === 'openai_compat') {
+      if (/^(gpt-image|dall-e)/i.test(cfg.imageModel)) return callOpenAIImageEdit(cfg, prompt, images);
+      try {
+        return await callChatImage(cfg, prompt, images);
+      } catch (e) {
+        if (/401|无效/.test(e.message)) throw e;
+        return callOpenAIImageEdit(cfg, prompt, images);
+      }
+    }
+    return callChatImage(cfg, prompt, images);
   }
 
   async function callRemoveBg(cfg, dataUrl) {
@@ -352,7 +531,7 @@ const CloudDirect = window.CloudDirect = (() => {
       timeoutMs: 60000,
     });
     if (res.status < 200 || res.status >= 300 || !res.data) {
-      throw new Error('专业抠图失败（HTTP ' + res.status + '），请检查 remove.bg Key');
+      throw new Error('独立抠图接口失败（HTTP ' + res.status + '）');
     }
     return 'data:image/png;base64,' + String(res.data).replace(/\s+/g, '');
   }
@@ -361,27 +540,40 @@ const CloudDirect = window.CloudDirect = (() => {
     async testConnection(override) {
       const cfg = resolveConfig(override);
       if (!cfg.apiKey) throw new Error('请先输入 API Key');
+      const headers = cfg.provider === 'gemini' ? {} : { Authorization: 'Bearer ' + cfg.apiKey };
       const res = await nativeHttp({
         url: modelsUrl(cfg),
         method: 'GET',
-        headers: { Authorization: 'Bearer ' + cfg.apiKey },
+        headers,
         responseType: 'json',
         timeoutMs: 15000,
       });
       if (res.status === 401 || res.status === 403) throw new Error('API Key 无效或未授权');
       if (res.status < 200 || res.status >= 300) throw new Error('云端接口返回异常（HTTP ' + res.status + '）');
-      return { ok: true, provider: cfg.provider, label: cfg.label, visionModel: cfg.visionModel, imageModel: cfg.imageModel };
+      const d = typeof res.data === 'string' ? (() => { try { return JSON.parse(res.data); } catch { return {}; } })() : (res.data || {});
+      const rawList = Array.isArray(d.data)
+        ? d.data.map((m) => m.id)
+        : Array.isArray(d.models)
+          ? d.models.map((m) => String(m.name || '').replace(/^models\//, ''))
+          : [];
+      const suggested = pickRecommendedModels(rawList);
+      return {
+        ok: true,
+        provider: cfg.provider,
+        label: cfg.label,
+        visionModel: cfg.visionModel,
+        imageModel: cfg.imageModel,
+        modelCount: rawList.length,
+        suggested,
+      };
     },
 
     async inspect(src, purpose, target) {
       const cfg = resolveConfig();
-      if (!cfg.apiKey) return { inspection: 'passed', reason: '已配置专业抠图' };
+      if (!cfg.apiKey) return { inspection: 'passed', reason: '已配置独立抠图' };
       const dataUrl = await resolveDataUrl(src);
       const isPerson = purpose === 'person';
-      const text = await callChat(cfg, cfg.visionModel, [{
-        role: 'user',
-        content: [{ type: 'image_url', image_url: { url: dataUrl } }, { type: 'text', text: isPerson ? qcPrompt() : garmentPrompt(target) }],
-      }], 45000);
+      const text = await callChat(cfg, cfg.visionModel, isPerson ? qcPrompt() : garmentPrompt(target), [dataUrl], 45000);
       const r = parseJson(text);
       if (isPerson) {
         if (!r.pass) throw new Error('这张人物照不适合生成试穿：' + (r.primary_reason || '请换一张清晰的单人全身照'));
@@ -450,7 +642,7 @@ const CloudDirect = window.CloudDirect = (() => {
       const cfg = resolveConfig();
       if (!cfg.apiKey) return null;
       const prompt = `你是穿搭助手。根据衣橱清单选出一套协调搭配（上衣+下装+鞋子 或 连体裙+鞋子），${around ? `必须包含 id "${around}"，` : ''}只用清单里已有 id。衣橱：${JSON.stringify(wardrobe)}；条件：${JSON.stringify(context || {})}。只输出纯JSON：{"items":["id1","id2"],"reason":"20字以内理由"}`;
-      const text = await callChat(cfg, cfg.recommendModel, [{ role: 'user', content: prompt }], 30000);
+      const text = await callChat(cfg, cfg.recommendModel, prompt, [], 30000);
       const r = parseJson(text);
       const valid = new Set(wardrobe.map((i) => i.id));
       const items = [...new Set(r.items || [])].filter((id) => valid.has(id));

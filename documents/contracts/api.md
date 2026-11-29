@@ -37,7 +37,7 @@ JSON 请求/响应，最大 30 MiB。用户接口要求 Authorization: Bearer <t
 | POST /api/track | event,session_id,page,props | 匿名或无统计授权时忽略 |
 | GET /api/admin/stats | days? | 管理员 Bearer ADMIN_TOKEN，最多 30 日 |
 
-aiReady 反映本地或服务端云端 TRYON 的配置满足；byokSupported=true 表示支持用户自填云端 API Key。每项能力以 capabilities 为准。BYOK 请求头仅在请求期间内存解析，支持 `X-AI-Provider`（`openrouter`/`dashscope`/`openai_compat`）、`X-AI-Api-Key`、`X-AI-Base-Url`（仅自定义兼容且强校验公网 HTTPS，禁止内网/本机地址）、`X-AI-Cutout-Key`（可选 remove.bg 像素级抠图）、`X-AI-Vision-Model`、`X-AI-Image-Model`；密钥永不写入 SQLite、同步快照、备份或日志。CORS 允许 APK localhost origin 和 ALLOWED_ORIGINS；CORS 不代替鉴权。
+aiReady 反映本地或服务端云端 TRYON 的配置满足；byokSupported=true 表示支持用户自填云端 API Key。每项能力以 capabilities 为准。BYOK 请求头仅在请求期间内存解析，支持 `X-AI-Provider`（`dashscope`/`openrouter`/`gemini`/`openai`/`openai_compat`）、`X-AI-Api-Key`、`X-AI-Base-Url`（百炼业务空间专属域名或自定义兼容接口，强校验公网 HTTPS 且禁止内网/本机地址）、`X-AI-Cutout-Key`（可选独立抠图 Key）、`X-AI-Vision-Model`、`X-AI-Image-Model`；密钥永不写入 SQLite、同步快照、备份或日志。CORS 允许 APK localhost origin 和 ALLOWED_ORIGINS；CORS 不代替鉴权。
 
 ## 同步结构
 

@@ -29,9 +29,11 @@ const AppAPI = {
 /* Device-local cloud AI API key config (BYOK). Never stored in Store, synced, or backed up. */
 const AIConfig = window.AIConfig = {
   PROVIDERS: {
-    openrouter: { label: 'OpenRouter', visionModel: 'qwen/qwen3.6-flash', imageModel: 'google/gemini-3.1-flash-image' },
-    dashscope: { label: '阿里云百炼', visionModel: 'qwen-vl-max', imageModel: 'qwen-image-edit' },
-    openai_compat: { label: '自定义兼容', visionModel: 'gpt-4o-mini', imageModel: 'gpt-image-1' },
+    dashscope: { label: '阿里云百炼', visionModel: 'qwen3.6-flash', imageModel: 'qwen-image-3.0', needsBase: 'optional' },
+    openrouter: { label: 'OpenRouter', visionModel: 'qwen/qwen3.6-flash', imageModel: 'google/gemini-3.1-flash-image', needsBase: false },
+    gemini: { label: 'Google Gemini', visionModel: 'gemini-2.5-flash', imageModel: 'gemini-2.5-flash-image', needsBase: false },
+    openai: { label: 'OpenAI 官方', visionModel: 'gpt-4o-mini', imageModel: 'gpt-image-1', needsBase: false },
+    openai_compat: { label: '自定义中转 / 兼容', visionModel: 'gpt-4o-mini', imageModel: 'gpt-image-1', needsBase: true },
   },
   _storageKey() {
     const account = localStorage.getItem('yxz-active-account') || 'guest';
@@ -54,10 +56,17 @@ const AIConfig = window.AIConfig = {
     };
     if (!clean.apiKey && !clean.cutoutKey) { this.clear(); return {}; }
     if (clean.provider === 'openai_compat') {
+      const rawUrl = /^https?:\/\//i.test(clean.baseUrl) ? clean.baseUrl : ('https://' + clean.baseUrl);
       let u;
-      try { u = new URL(clean.baseUrl); } catch { throw new Error('请输入有效的 HTTPS 接口地址'); }
+      try { u = new URL(rawUrl); } catch { throw new Error('请输入有效的 HTTPS 接口地址'); }
       if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) throw new Error('自定义接口仅支持不带参数和凭据的 HTTPS 地址');
       clean.baseUrl = u.href.replace(/\/+$/, '');
+    } else if (clean.provider === 'dashscope' && clean.baseUrl) {
+      const rawUrl = /^https?:\/\//i.test(clean.baseUrl) ? clean.baseUrl : ('https://' + clean.baseUrl);
+      let u;
+      try { u = new URL(rawUrl); } catch { throw new Error('请输入有效的百炼专属域名（HTTPS）'); }
+      if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) throw new Error('百炼专属域名仅支持不带参数和凭据的 HTTPS 地址');
+      clean.baseUrl = u.origin;
     } else {
       clean.baseUrl = '';
     }
@@ -78,7 +87,7 @@ const AIConfig = window.AIConfig = {
     if (!c || (!c.apiKey && !c.cutoutKey)) return {};
     const h = { 'X-AI-Provider': c.provider || 'openrouter' };
     if (c.apiKey) h['X-AI-Api-Key'] = c.apiKey;
-    if (c.provider === 'openai_compat' && c.baseUrl) h['X-AI-Base-Url'] = c.baseUrl;
+    if ((c.provider === 'openai_compat' || c.provider === 'dashscope') && c.baseUrl) h['X-AI-Base-Url'] = c.baseUrl;
     if (c.cutoutKey) h['X-AI-Cutout-Key'] = c.cutoutKey;
     if (c.visionModel) h['X-AI-Vision-Model'] = c.visionModel;
     if (c.imageModel) h['X-AI-Image-Model'] = c.imageModel;

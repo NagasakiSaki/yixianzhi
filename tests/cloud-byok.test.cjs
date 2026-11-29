@@ -309,3 +309,61 @@ test('full BYOK INSPECT -> CUTOUT -> TRYON -> RECOMMEND pipeline succeeds and ne
     assert.equal(dump.includes(FAKE_CUTOUT_KEY), false, `Cutout key leaked in table ${tbl}`);
   }
 });
+
+test('universal providers: DashScope workspace URL, Google Gemini official, and OpenAI /images/edits + markdown extraction', async () => {
+  // 1. DashScope workspace URL normalization + model auto-suggestion
+  const dsParsed = cloud.parseByok({
+    'x-ai-provider': 'dashscope',
+    'x-ai-api-key': 'sk-ws-fake-workspace-key',
+    'x-ai-base-url': 'ws-demo.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+  });
+  assert.equal(dsParsed.baseUrl, 'https://ws-demo.cn-beijing.maas.aliyuncs.com');
+
+  mockHandler = async (url) => {
+    assert.equal(url, 'https://ws-demo.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/models');
+    return new Response(JSON.stringify({ data: [{ id: 'qwen3.6-flash' }, { id: 'qwen-image-3.0' }] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  const dsTest = await (await api('POST', '/api/ai/cloud/test', {}, {
+    'X-AI-Provider': 'dashscope',
+    'X-AI-Api-Key': 'sk-ws-fake-workspace-key',
+    'X-AI-Base-Url': 'https://ws-demo.cn-beijing.maas.aliyuncs.com/api/v1',
+  })).json();
+  assert.equal(dsTest.ok, true);
+  assert.equal(dsTest.suggested.visionModel, 'qwen3.6-flash');
+  assert.equal(dsTest.suggested.imageModel, 'qwen-image-3.0');
+
+  // 2. Google Gemini official test + INSPECT
+  mockHandler = async (url) => {
+    if (url.includes('/models?key=')) {
+      return new Response(JSON.stringify({ models: [{ name: 'models/gemini-2.5-flash' }, { name: 'models/gemini-2.5-flash-image' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    assert.match(url, /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-2\.5-flash:generateContent/);
+    return new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: JSON.stringify({ status: 'passed', reason: '单件衣物清晰', suggestions: { category: '上衣', color: '蓝色', warmth: 'light' } }) }] } }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const gemHeaders = { 'X-AI-Provider': 'gemini', 'X-AI-Api-Key': 'AIza-fake-gemini-key' };
+  const gemTest = await (await api('POST', '/api/ai/cloud/test', {}, gemHeaders)).json();
+  assert.equal(gemTest.ok, true);
+  assert.equal(gemTest.suggested.imageModel, 'gemini-2.5-flash-image');
+  const gemOp = await waitOp((await (await api('POST', '/api/ai/operations', {
+    actionId: crypto.randomUUID(),
+    kind: 'INSPECT',
+    input: { image: garmentRef, purpose: 'garment', target: '上衣' },
+  }, gemHeaders)).json()).operationId);
+  assert.equal(gemOp.status, 'done');
+  assert.equal(gemOp.inspection, 'passed');
+
+  // 3. OpenAI official /images/edits multipart + chat markdown image extraction
+  const mdImg = await cloud.extractImageFromChatChoice({ content: `生成结果：\n![result](${flatWhiteBgImg})` });
+  assert.equal(mdImg, flatWhiteBgImg);
+  const oaHeaders = { 'X-AI-Provider': 'openai', 'X-AI-Api-Key': 'sk-openai-fake-key' };
+  const oaParsed = cloud.parseByok(oaHeaders);
+  assert.equal(oaParsed.imageModel, 'gpt-image-1');
+});

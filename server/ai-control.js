@@ -59,7 +59,7 @@ async function providerFetch(provider,url,options){
   globalLimit=integer('AI_GLOBAL_DAILY_MICRO_USD');userLimit=integer('AI_USER_DAILY_MICRO_USD');
   if(!maximum||!globalLimit||!userLimit)throw fail('AI 预算尚未配置或已关闭',503,'BUDGET_DISABLED');
  }
- if(Buffer.byteLength(options.body||'')>20*1024*1024)throw fail('AI 请求过大',413);
+ if(typeof options.body==='string'&&Buffer.byteLength(options.body)>20*1024*1024)throw fail('AI 请求过大',413);
  const attempt=crypto.randomUUID(),budgetDay=day();
  transaction(()=>{
   assertCurrent();requireConsent(ctx.owner);
