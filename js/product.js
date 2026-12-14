@@ -1,4 +1,8 @@
 /* Saved outfits are garment references; generated photos are separate history records. */
+function sameGarments(a,b) {
+  return Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&
+    JSON.stringify([...a].sort())===JSON.stringify([...b].sort());
+}
 function allOutfits() { return [...Store.get().customOutfits, ...availableOutfits()]; }
 function outfitById(id) { return allOutfits().find(o => o.id === id); }
 function missingPieces(o) { return o.items.filter(id => !itemById(id)); }

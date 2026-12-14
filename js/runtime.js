@@ -32,6 +32,7 @@ window.addEventListener('DOMContentLoaded', () => {
     nativeApp.addListener('backButton', ({ canGoBack }) => {
       const dialog = document.querySelector('dialog[open]');
       if (dialog) { dialog.close(); return; }
+      if (document.querySelector('#viewer.show') && typeof closeViewer === 'function') { closeViewer(); return; }
       const modal = document.querySelector('.modal-mask.show');
       if (modal) { modal.classList.remove('show'); return; }
       const sheet = document.querySelector('.sheet.show');

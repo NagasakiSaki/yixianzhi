@@ -115,6 +115,7 @@
   function renderStage() {
     const m = curModel();
     const wrap = $("#modelWrap");
+    updateResultLink();
     const flat=mode==="flat";$(".stage").classList.toggle("flat",flat);
     $("#showBoard").setAttribute("aria-pressed",flat);$("#showPerson").setAttribute("aria-pressed",!flat);
     $("#boardSpace").hidden=!flat;$("#boardTools").hidden=!flat||!wearing.length;wrap.hidden=flat;$("#previewKind").hidden=flat;
@@ -188,38 +189,96 @@
   let tryonSeq=0;
   function applyTryon() {
     tryonSeq++;
-    generating=false;genImage=null;
+    generating=false;genImage=null;resultId=null;
     renderStage();saveDraft();
   }
+  let checkingHistory=null, resultId=null;
+  function showSavedResult(id){
+    AppNav.go('history.html?record='+encodeURIComponent(id));
+  }
+  function updateResultLink(){
+    const link=$('#resultLink');
+    const record=resultId&&Store.get().history.find(r=>r.id===resultId);
+    link.hidden=!record;
+    if(!record)return;
+    link.innerHTML=record.items.map(id=>itemImg(itemById(id))).join('')+'<span>查看本次搭配 ›</span>';
+    link.onclick=()=>showSavedResult(record.id);
+  }
+  function askExisting(record){
+    const dialog=$('#repeatTryon');
+    dialog.returnValue='cancel';
+    $('#repeatPhoto').src=MediaCache.src(record.image);
+    $('#repeatTitle').textContent=AppAPI.demo?'这套搭配已有拼图':'这套搭配已有试穿结果';
+    $('#repeatNote').textContent=(record.selectionHash?'模特和衣物相同。':'旧记录的模特和衣物编号相同，照片可能已更新。')+
+      (AppAPI.demo?'重新生成会另存一张拼图。':'查看已有结果免费，重新生成成功扣 1 次。');
+    dialog.showModal();
+    return new Promise(resolve=>{
+      dialog.onclose=()=>resolve(dialog.returnValue);
+    });
+  }
+  function findExisting(snapshot,hash){
+    const ids=snapshot.items.map(i=>i.id);
+    const kind=AppAPI.demo?'collage':'tryon';
+    return Store.get().history.filter(r=>r.kind===kind&&r.image&&r.modelId===snapshot.model.id&&
+      sameGarments(r.items,ids)&&(!r.selectionHash||r.selectionHash===hash))
+      .sort((a,b)=>Number(!!b.selectionHash)-Number(!!a.selectionHash)||b.time-a.time)[0];
+  }
   async function doTryon() {
-    if(generating)return;
+    if(generating||checkingHistory)return;
     if(!wearing.length){toast('请先选择衣物');return;}
     if(!AppAPI.demo&&(wearing.length>4||wearing.some(id=>['配饰','包包'].includes(itemById(id)?.cat)))){toast('真人试穿限 1～4 件，请先移除包包和配饰。');return;}
-    if(!AppAPI.demo)mode='person';else mode='flat';$('#stageProgress').textContent='正在准备照片，请留在本页';$('#openTasks').hidden=true;
     const seq=++tryonSeq,epoch=LocalState.epoch,partition=LocalState.key;
     const snapshot={layout:board.positions(),items:structuredClone(wearing.map(itemById).filter(Boolean)),model:structuredClone(curModel()),outfitId:curOutfitId,time:Date.now(),base:defaultModelSrc(),context:structuredClone(outfitContext)};
     const current=()=>epoch===LocalState.epoch&&partition===LocalState.key&&!LocalState.locked;
-    generating=true;renderStage();
+    checkingHistory=seq;
     try {
-      let image=null,mock=false;
-      if(!image){
-        const modelImage=snapshot.model.dataUrl||await srcToDataUrl(snapshot.base,1200);
-        const items=await Promise.all(snapshot.items.map(async it=>({id:it.id,category:it.cat,image:await itemDataUrl(it)})));
-        if(!current()||seq!==tryonSeq)return;
-        const r=await AI.tryon(modelImage,items,{modelId:snapshot.model.id,outfitId:snapshot.outfitId||'',scene:snapshot.context.scene,context:snapshot.context});image=r.image;mock=!!r.mock;
-        if(!image&&!mock)throw Error('未生成图片，请重试');
+      const modelImage=snapshot.model.dataUrl||await srcToDataUrl(snapshot.base,1200);
+      const items=await Promise.all(snapshot.items.map(async it=>({id:it.id,category:it.cat,image:await itemDataUrl(it)})));
+      const encoded=(await MediaCache.encode({modelImage,items})).value;
+      const identity=WardrobeModel.tryonIdentity(snapshot.model.id,encoded.modelImage,encoded.items);
+      const selectionHash=await MediaCache.digest(new TextEncoder().encode(identity));
+      if(!current()||seq!==tryonSeq)return;
+      const previous=findExisting(snapshot,selectionHash);
+      const meta={modelId:snapshot.model.id,outfitId:snapshot.outfitId||'',scene:snapshot.context.scene,context:snapshot.context};
+      if(previous){
+        const action=await askExisting(previous);
+        if(!current()||seq!==tryonSeq||action==='cancel')return;
+        if(!Store.get().history.some(r=>r.id===previous.id)){toast('这条记录已移除，请重试');return;}
+        if(action==='view')return showSavedResult(previous.id);
+        if(action!=='regenerate')return;
+        meta.regenerateFrom=previous.id;
       }
+      checkingHistory=null;
+      generating=true;
+      mode=AppAPI.demo?'flat':'person';
+      $('#stageProgress').textContent='正在准备照片，请留在本页';
+      $('#openTasks').hidden=true;
+      renderStage();
+      const r=await AI.tryon(modelImage,items,meta);
       if(!current())return;
-      await LocalState.prepare(async()=>{
-        if(mock&&AppAPI.demo)image=await board.snapshot(snapshot.items,snapshot.layout);
-        if(!current())return;
-        if(AppAPI.demo){const id='h_'+crypto.randomUUID();Store.set({history:[{id,outfitId:snapshot.outfitId,modelId:snapshot.model.id,items:snapshot.items.map(i=>i.id),time:snapshot.time,scene:snapshot.context.scene,image,kind:'collage'},...Store.get().history].slice(0,1000)});await LocalState.flush();}
-        // Remote records arrive through sync; a deleted result must never be reinserted here.
-      });
-      if(!current())return;
-      if(seq===tryonSeq){genImage=mock?null:image;toast(mock?'演示拼贴已保存':'试穿效果已保存');}
+      let image=r.image,id=r.record?.id;
+      if(!image&&!r.mock)throw Error('未生成图片，请重试');
+      if(AppAPI.demo){
+        await LocalState.prepare(async()=>{
+          image=await board.snapshot(snapshot.items,snapshot.layout);
+          if(!current())return;
+          id='h_'+crypto.randomUUID();
+          const record={id,selectionHash,outfitId:snapshot.outfitId,modelId:snapshot.model.id,
+            items:snapshot.items.map(i=>i.id),time:snapshot.time,scene:snapshot.context.scene,context:snapshot.context,image,kind:'collage'};
+          if(Store.set({history:[record,...Store.get().history].slice(0,1000)})===false)throw Error('拼图未保存，请重试');
+          await LocalState.flush();
+        });
+      }
+      if(current()&&seq===tryonSeq){
+        genImage=r.mock?null:image;
+        resultId=id;
+        toast(r.mock?'演示拼贴已保存':'试穿效果已保存');
+      }
     }catch(e){if(current()&&!e.handled)toast(e.message||'生成失败，请重试');}
-    finally{if(current()&&seq===tryonSeq){generating=false;renderStage();}}
+    finally{
+      if(checkingHistory===seq)checkingHistory=null;
+      if(current()&&seq===tryonSeq){generating=false;renderStage();}
+    }
   }
   $('#btnGenerate').onclick=doTryon;
   async function saveCurrentOutfit(favorite=false) {
@@ -324,7 +383,6 @@
     }
     if(!takenOff&&it.ownership==='wishlist')wearing=wearing.filter(w=>w===id||itemById(w)?.ownership!=='wishlist');
     ruleReason="";aiAround = takenOff ? null : id;
-    ruleReason = "";
     renderAll(); applyTryon();
     savedToast(takenOff ? `已取消选择「${it.name}」` : `已选中「${it.name}」`);
   }

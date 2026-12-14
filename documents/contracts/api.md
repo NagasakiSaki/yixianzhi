@@ -98,3 +98,9 @@ INSPECT/CUTOUT/TRYON 的完整输入、检查凭据和本地 adapter 信封见 [
 会员和订单查询增加 sale.available 与 sale.reason。暂停销售时，创建订单与发起付款返回 503。支付通知、服务端查单和补发仍可用。
 
 新客户端提交 TRYON 时在 input 加 workflow=checked-v1，提供 modelImage、modelId、items[{id,category,image}]、context 等。图片可用账号私有 media 引用。不能混入 inspectionId。复用原有 actionId 接口及查询接口，运行中可带 stage。旧检查凭据路径仍校验归属和原图。RECOMMEND 结果保留 context、items、reason，任务页可再次打开或保存，不再提交模型请求。
+
+## 1.7.2 试穿历史与重新生成
+
+TRYON 的 input 可带 regenerateFrom，值为当前用户未删除的历史记录 ID。服务端校验模特、衣物编号集合，保留原记录并为这次生成使用独立的任务标识。同一来源和相同输入的重复提交复用该任务，仍执行授权、检查和计次规则。未传时沿用原有复用行为。
+
+新历史记录的 selectionHash 是对 WardrobeModel.tryonIdentity 返回的 UTF-8 文本计算的 SHA-256 摘要。输入包含模特编号与媒体引用、按编号排序的单品编号、类别与媒体引用。历史 items 保持原始次序。查看和取消不提交 AI 操作。
