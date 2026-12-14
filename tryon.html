@@ -219,7 +219,13 @@
     </div>
 
     <span id="previewKind" class="preview-kind">搭配预览</span>
-    <div class="tryon-controls"><a href="membership.html#rules" style="display:block;text-align:center;color:#333;font-size:12px;line-height:20px"><span data-credit>本月剩余次数 · 查询中</span> · 计次说明 ›</a><div id="outfitContext" class="outfit-context" aria-live="polite"></div><div class="tryon-actions"><button class="btn btn-ghost" id="btnSaveOutfit">保存搭配</button><button class="btn btn-ghost" id="btnSuggest">选一套</button><button class="btn btn-ghost" id="btnAI">AI 推荐</button><button class="btn btn-primary" id="btnGenerate">生成试穿</button></div></div>
+    <div class="tryon-controls"><a href="membership.html#rules" style="display:block;text-align:center;color:#333;font-size:12px;line-height:20px"><span data-credit>本月剩余次数 · 查询中</span> · 计次说明 ›</a>
+      <div class="tryon-conditions">
+        <label class="tryon-scene">场景<select id="outfitScene"></select></label>
+        <div id="outfitContext" class="outfit-context" aria-live="polite"></div>
+        <button type="button" class="btn btn-ghost" id="continueGuide" hidden>继续引导</button>
+      </div>
+      <div class="tryon-actions"><button class="btn btn-ghost" id="btnSaveOutfit">保存搭配</button><button class="btn btn-ghost" id="btnSuggest">选一套</button><button class="btn btn-ghost" id="btnAI">AI 推荐</button><button class="btn btn-primary" id="btnGenerate">生成试穿</button></div></div>
     <div class="gen-loading" id="genLoading" role="status"><span class="spinner"></span><span id="stageProgress">正在准备照片，请留在本页</span><a hidden id="openTasks" href="history.html#tasks">查看任务</a></div>
   </div>
 

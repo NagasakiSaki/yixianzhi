@@ -1,4 +1,39 @@
-  if (window.APP_BUILD?.debug && AppAPI.demo) document.querySelector('.login-tip').textContent = '本地演示：资料保存在本机，未开启真实 AI';
+(() => {
+  const LAST_EMAIL_KEY = 'yxz-last-email';
+  const STANDALONE_EMAIL = 'local@yixianzhi.app';
+  const params = new URLSearchParams(location.search);
+  const activeAccount = localStorage.getItem('yxz-active-account') || '';
+  const savedAccount = Store.get().account || {};
+
+  /* 自动免登：本地存在未退出的有效登录态时，直接进入首页或引导页，无需重复登录 */
+  const canAutoLogin = !params.has('switch') && !params.has('logout')
+    && !!activeAccount
+    && savedAccount.email === activeAccount
+    && (AppAPI.demo || !!savedAccount.token);
+
+  if (canAutoLogin) {
+    AppNav.replace(Store.get().onboarded ? 'home.html' : 'onboarding.html');
+    return;
+  }
+
+  if (window.APP_BUILD?.debug && AppAPI.demo) {
+    document.querySelector('.login-tip').textContent = '本地演示无需邮箱，资料保存在这台设备。';
+    const quick = $('#btnStandalone');
+    if (quick) {
+      quick.hidden = false;
+      quick.addEventListener('click', async () => {
+        quick.disabled = true; quick.textContent = '正在进入…';
+        try {
+          await LocalState.activate(STANDALONE_EMAIL, '', null);
+          savedToast('已进入单机版');
+          setTimeout(() => AppNav.go(Store.get().onboarded ? 'home.html' : 'onboarding.html'), 300);
+        } catch (e) {
+          quick.disabled = false; quick.textContent = '直接进入本地演示';
+          toast(e.message || '进入失败，请重试');
+        }
+      });
+    }
+  }
 
   renderStatusbar();
 
@@ -35,6 +70,15 @@
   }
   $("#email").addEventListener("input", refreshLoginBtn);
   $("#code").addEventListener("input", refreshLoginBtn);
+
+  /* 回填上次登录过的邮箱（手动退出或切换账号后免重复输入） */
+  try {
+    const lastEmail = (localStorage.getItem(LAST_EMAIL_KEY) || '').trim();
+    if (lastEmail && lastEmail !== STANDALONE_EMAIL && isEmail(lastEmail)) {
+      $("#email").value = lastEmail;
+      refreshLoginBtn();
+    }
+  } catch {}
 
   /* 获取验证码：60s 倒计时防连点 */
   let cd = 0, cdTimer;
@@ -88,8 +132,9 @@
         const data = await api("/api/auth/login", { email, code });
         token = data.token; generation=data.generation;
       }
-      /* 登录态写进账号资料：账号页展示邮箱，重置演示数据时一并登出 */
+      /* 登录态写进账号资料：账号页展示邮箱，下次启动自动免登 */
       await LocalState.activate(email, token, generation);
+      try { localStorage.setItem(LAST_EMAIL_KEY, email); } catch {}
       /* 拉回该账号云端的轻量资料（换设备/清缓存后找回档案/收藏/衣橱选择） */
       await pullLightState();
       savedToast("登录成功");
@@ -102,3 +147,4 @@
       toast(e.offline ? "网络异常，请稍后再试" : e.message);
     }
   });
+})();

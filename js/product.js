@@ -2,6 +2,10 @@
 function allOutfits() { return [...Store.get().customOutfits, ...availableOutfits()]; }
 function outfitById(id) { return allOutfits().find(o => o.id === id); }
 function missingPieces(o) { return o.items.filter(id => !itemById(id)); }
+function savedOutfitContext(outfit) {
+  const scene=WardrobeModel.scenes.includes(outfit.scene)?outfit.scene:undefined;
+  return WardrobeModel.context({scene,...outfit.context});
+}
 function placedArt(o){
   const content=(o.layout||[]).map(p=>{const it=itemById(p.id);return it?'<span data-p="'+escapeHTML(p.id)+'" style="left:'+p.x*100+'%;top:'+p.y*100+'%;width:'+p.w*100+'%;height:'+p.w*100+'%;z-index:'+p.z+'">'+itemImg(it)+'</span>':'';}).join('');
   return content?'<div class="placed-art">'+content+'</div>':'';
@@ -24,9 +28,9 @@ function saveOutfitDialog(ids, currentId=null, favorite=false, context=null, pla
   let saving=false,lastSubmitted=null;
   return new Promise(resolve=>{
     const dialog=document.createElement('dialog');dialog.className='product-dialog';
-    dialog.innerHTML='<form><h2>保存搭配</h2><label>名称<input name="name" maxlength="80" required></label><label>场景<select name="scene">'+['日常','通勤','约会','旅行','其他'].map(v=>'<option>'+v+'</option>').join('')+'</select></label><div class="product-actions"><button type="button" class="btn btn-ghost" data-cancel>取消</button><button class="btn btn-primary">保存</button></div></form>';
+    dialog.innerHTML='<form><h2>保存搭配</h2><label>名称<input name="name" maxlength="80" required></label><label>场景<select name="scene">'+WardrobeModel.scenes.map(v=>'<option>'+v+'</option>').join('')+'</select></label><div class="product-actions"><button type="button" class="btn btn-ghost" data-cancel>取消</button><button class="btn btn-primary">保存</button></div></form>';
     if(items.some(id=>itemById(id)?.ownership==='wishlist'))dialog.querySelector('h2').textContent='保存试搭 · 含未购买衣物';
-    const form=dialog.querySelector('form');form.elements.name.value=existing?.name||'我的搭配';form.elements.scene.value=context?.scene||existing?.scene||'日常';
+    const form=dialog.querySelector('form');form.elements.name.value=existing?.name||'我的搭配';form.elements.scene.value=context?.scene||(existing?savedOutfitContext(existing).scene:'日常');
     let result=null;
     dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();
     dialog.onclose=()=>{dialog.remove();resolve(result);};
