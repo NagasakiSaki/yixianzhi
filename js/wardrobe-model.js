@@ -78,6 +78,11 @@
   function recommend(pool,around,settings={},pref=[]){
     return choices(pool,around,settings,pref)[0]||{items:[],missing:[],context:context(settings),reason:'先添加衣物',method:'rules'};
   }
-  const api={choices,layout,categories,scenes,normalize,validate,context,tomorrow,recommend};
+  // Use the uploaded image digests, independent of selection order, layout and scene.
+  function tryonIdentity(modelId,modelImage,items){
+    const clothes=items.map(i=>[i.id,i.category,i.image]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+    return JSON.stringify([modelId,modelImage,clothes]);
+  }
+  const api={tryonIdentity,choices,layout,categories,scenes,normalize,validate,context,tomorrow,recommend};
   if(typeof module!=='undefined')module.exports=api;else root.WardrobeModel=api;
 })(globalThis);

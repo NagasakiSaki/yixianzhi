@@ -1,0 +1,27 @@
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>衣先知 · 电脑试衣间</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#20211f;font:14px "Microsoft YaHei",sans-serif;background:#f1f1ec;display:flex;align-items:center;justify-content:center;gap:clamp(35px,6vw,104px);min-height:100dvh;padding:14px}
+aside{width:265px}header{display:flex;gap:12px;align-items:center}b{font-size:26px;letter-spacing:1px}small{font-size:12px;color:#61635d}header span{display:grid;place-items:center;width:42px;height:42px;background:#fff45e;border-radius:14px}
+h2{font-size:12px;letter-spacing:1px;color:#74766f;margin:28px 0 10px}button,select{background:white;cursor:pointer;border:none;color:inherit;font:inherit;border-radius:13px;padding:12px 10px}button:hover,select:hover{box-shadow:0 0 0 1px #aaa}button.on{background:#1e201d;color:white}
+nav{display:grid;grid-template-columns:1fr 1fr;gap:7px}select{width:100%;padding-left:16px}p{line-height:1.9;color:#50524c;margin:6px 0}footer{border-top:1px solid #d5d6ce;margin-top:22px;padding-top:14px;line-height:1.65;color:#70736c;font-size:12px}
+#screen{position:relative;box-shadow:0 18px 58px #33362122;border-radius:34px;background:#171815;overflow:hidden;outline:6px solid #171815}
+iframe{border:0;transform-origin:top left;background:white;display:block}#sample{margin-top:10px;width:100%;background:#fff575;font-weight:600}
+@media(max-width:740px){body{flex-direction:column-reverse;gap:24px}aside{width:min(390px,95vw)}header,h2,p,footer{display:none}select{margin-top:8px}nav{grid-template-columns:repeat(3,1fr)}}
+</style><aside>
+<header><span><svg width="29" height="29" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 28 28"><path d="M11 8a3 3 0 1 1 3 3v2L3 20q-1 2 1 2h20q2 0 1-2l-11-7"/></svg></span><b>衣先知</b><small>1.7.6</small></header>
+<h2>快速切换</h2><nav><button data-go="tryon">试衣间</button><button data-go="wardrobe">我的衣橱</button><button data-go="history">试穿记录</button><button data-go="home">首页</button><button data-go="onboarding">新手引导</button><button data-go="settings">设置</button></nav>
+<h2>屏幕尺寸</h2><select id="device" aria-label="屏幕尺寸"><option value="360,752">标准屏　360 × 752</option><option value="390,844">大屏　390 × 844</option><option value="320,640">小屏　320 × 640</option></select>
+<h2>鼠标操作</h2><p>点击下方单品，拖动画布上的衣物。<br>上下拖动灰色横条，调整预览大小。<br>在衣物列表上滚动鼠标滚轮翻看。</p>
+<button id="sample">载入三件示例衣物</button>
+<footer>本机离线演示 · 支持保存拼贴<br>数据保存在当前浏览器，不调用付费 AI。</footer></aside>
+<div id="screen"><iframe title="衣先知手机预览" src="start.html"></iframe></div>
+<script>
+const f=document.querySelector('iframe'),box=document.querySelector('#screen'),device=document.querySelector('#device');
+function fit(){const [w,h]=device.value.split(',').map(Number),s=Math.min(1,(innerHeight-40)/h,(innerWidth-(innerWidth>740?370:38))/w);box.style.width=w*s+'px';box.style.height=h*s+'px';f.width=w;f.height=h;f.style.transform='scale('+s+')'}
+device.onchange=fit;addEventListener('resize',fit);fit();
+function go(url){const win=f.contentWindow;if(win.APP_READY&&win.AppNav)win.AppNav.go(url);else f.src=url}
+const buttons=document.querySelectorAll('[data-go]');
+buttons.forEach(b=>b.onclick=()=>go(b.dataset.go+'.html'));
+f.onload=()=>buttons.forEach(b=>b.classList.toggle('on',f.contentWindow.location.pathname==='/'+b.dataset.go+'.html'));
+document.querySelector('#sample').onclick=()=>go('tryon.html?items=f-daily-02-top,f-daily-02-bottom,f-date-08-shoes');
+</script></html>

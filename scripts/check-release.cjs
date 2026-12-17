@@ -21,6 +21,9 @@ segment.segmentOne=async req=>({item:{image:req.image,category:'上衣',name:'�
   assert.equal(operations.length,0,'remote browsing must not submit paid operations');
   await visit('tryon.html?items=remote_top,remote_bottom');await page.locator('#btnAI').click();await page.waitForFunction(()=>!document.querySelector('#btnAI').disabled);assert.equal(operations.filter(x=>x.body.kind==='RECOMMEND').length,1);assert.equal(operations.filter(x=>x.body.kind==='TRYON').length,0);
   await page.locator('#btnGenerate').click();await page.waitForFunction(()=>Store.get().history.length===1);assert.equal(operations.filter(x=>x.body.kind==='TRYON').length,1);await page.waitForFunction(()=>!document.querySelector('#btnGenerate').disabled);
+  await page.locator('#btnGenerate').click();
+  await page.locator('#repeatTryon[open] [value=cancel]').click({timeout:5000});
+  assert.equal(operations.filter(x=>x.body.kind==='TRYON').length,1);
   await page.reload();await page.waitForFunction(()=>window.APP_READY);await page.waitForTimeout(100);assert.equal(operations.filter(x=>x.body.kind==='TRYON').length,1);
   await visit('history.html#tasks');await page.waitForSelector('.task-images img');assert.equal(await page.locator('.task-images img').count(),2);
   await page.locator('.task-actions button').filter({hasText:'保存搭配'}).click();await page.fill('.product-dialog [name=name]','任务找回');await page.click('.product-dialog .btn-primary');await page.waitForFunction(()=>Store.get().customOutfits.some(o=>o.name==='任务找回'));assert.equal(operations.length,2);

@@ -1,5 +1,10 @@
 
   renderStatusbar();
+  const fromGuide = new URLSearchParams(location.search).get('guide') === '1';
+  $('#modelBack').onclick = () => {
+    if (fromGuide) return AppNav.replace('onboarding.html?step=1');
+    return AppNav.back('profile.html');
+  };
 
   /* tab 切换 */
   $$(".seg button").forEach(b => b.addEventListener("click", () => {
@@ -14,7 +19,10 @@
   let leaving = false;
   function backToTryon(delay) {
     leaving = true;
-    setTimeout(() => AppNav.back("tryon.html"), delay);
+    setTimeout(() => {
+      if (fromGuide) return AppNav.replace('onboarding.html?step=2');
+      return AppNav.back('tryon.html');
+    }, delay);
   }
 
   /* 预设模特（PRESET_MODELS 在 js/data.js，默认全部在模特列表里）

@@ -85,6 +85,23 @@
   .vthumb.on { opacity: 1; border-color: #fff; }
   .vthumb .bg { position: absolute; inset: 0; }
   .vthumb img { position: absolute; inset: 14%; width: 72%; height: 72%; object-fit: contain; }
+  .viewer .v-top {gap:12px;color:white}
+  #vCount {margin-left:auto;color:#ccc;font-size:13px}
+  .viewer .v-photo {max-height:100%;overflow:hidden}
+  .v-details {margin:0 14px;background:#fff;color:#161616;border-radius:20px;padding:14px}
+  .v-heading,.v-actions,#vItems {display:flex;align-items:center;gap:10px}
+  .v-heading {justify-content:space-between;font-size:15px}
+  #vScene {color:#666;font-size:12px}
+  #vItems {overflow-x:auto;padding:12px 0;min-height:60px;font-size:13px}
+  #vItems button {border:0;padding:0;cursor:pointer;flex:0 0 68px;min-width:0;color:inherit;background:none;text-align:center}
+  #vItems img,.v-missing {display:grid;place-items:center;width:100%;height:62px;object-fit:contain;border-radius:10px;background:#f4f4f2}
+  #vItems span {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;margin-top:4px}
+  .v-actions button {border:0;cursor:pointer;flex:1;min-height:44px;border-radius:13px;font-weight:600;background:#f0f0ed;color:#171717}
+  .v-actions #vRestore {background:#151515;color:#fff}
+  .v-actions button:disabled {opacity:.45}
+  .viewer .v-strip {flex:none;padding-top:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+  .viewer .vthumb {width:42px}
+  @media(max-height:660px){#vItems img,.v-missing{height:42px}.v-details{padding:10px}#vItems{padding:7px 0}.viewer .vthumb{width:32px}}
 </style>
 <link rel="stylesheet" href="css/prototype.css">
 <script src="js/build-config.js"></script>
@@ -114,8 +131,18 @@
 <div class="viewer" id="viewer">
   <div class="v-top">
     <button class="iconbtn" onclick="closeViewer()" aria-label="关闭"><span data-icon="x"></span></button>
+    <strong id="vTitle">试穿详情</strong>
+    <span id="vCount"></span>
   </div>
   <div class="v-main"><div class="v-photo" id="vPhoto"></div></div>
+  <section class="v-details" aria-label="搭配详情">
+    <div class="v-heading"><strong>本次搭配</strong><span id="vScene"></span></div>
+    <div id="vItems" aria-live="polite"></div>
+    <div class="v-actions">
+      <button id="vFavorite">收藏搭配</button>
+      <button id="vRestore">重新搭配</button>
+    </div>
+  </section>
   <div class="v-strip" id="vStrip"></div>
 </div>
 

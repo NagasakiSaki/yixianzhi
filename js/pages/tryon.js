@@ -11,31 +11,66 @@
   let generating = false;     // 是否正在生成（生成中显示加载态，不显示临时叠图）
 
   /* 初始状态：?outfit= / ?items= / ?item= */
-  if (qs.get("outfit")) {
-    const o = outfitById(qs.get("outfit"));
-    if (o) { wearing = o.items.filter(id=>itemById(id)); curOutfitId = o.id; }
-  } else if (qs.get("items")) {
+  const fromGuide = qs.get('guide') === '1';
+  $('#continueGuide').hidden = !fromGuide;
+  $('#btnAI').hidden=fromGuide;
+  $('#continueGuide').onclick = () => AppNav.replace('onboarding.html?step=3');
+  const draft = Store.get().outfitDraft;
+  const sourceOutfit = qs.has("outfit") ? outfitById(qs.get("outfit")) : null;
+  let outfitContext = WardrobeModel.context(draft?.context || {date:WardrobeModel.tomorrow()});
+  if (qs.get("items")) {
     wearing = qs.get("items").split(",").filter(id => itemById(id));
+    if (sourceOutfit) {curOutfitId=sourceOutfit.id; outfitContext=savedOutfitContext(sourceOutfit);}
+  } else if (sourceOutfit) {
+    wearing = sourceOutfit.items.filter(id => itemById(id));
+    curOutfitId = sourceOutfit.id;
+    outfitContext = savedOutfitContext(sourceOutfit);
   } else if (qs.get("item")) {
-    wearing = itemById(qs.get("item")) ? [qs.get("item")] : [];
-    aiAround = qs.get("item");
-  } else {
-    wearing = (Store.get().outfitDraft?.items || []).filter(id=>itemById(id));
-    curOutfitId = Store.get().outfitDraft?.outfitId || null;
+    const item = itemById(qs.get("item"));
+    if (item) {
+      wearing = [item.id];
+      aiAround = item.id;
+      if (WardrobeModel.scenes.includes(item.scene)) outfitContext = {...outfitContext,scene:item.scene};
+    }
+  } else if (!qs.has("outfit")) {
+    wearing = (draft?.items || []).filter(id => itemById(id));
+    curOutfitId = draft?.outfitId || null;
   }
-
-  let outfitContext=WardrobeModel.context(outfitById(curOutfitId)?.context||Store.get().outfitDraft?.context||{date:WardrobeModel.tomorrow()});
   let ruleReason='',mode='flat',matching=false;
+  const localCollage=typeof AI.localCollage==='function';
   if(qs.has('context'))try{outfitContext=WardrobeModel.context(JSON.parse(qs.get('context')));}catch{}
   wearing=[...new Set(wearing)].slice(0,7);
   const board=new FlatBoard($('#flatBoard'),(!qs.has('items')&&!qs.has('item')?(qs.has('outfit')?outfitById(curOutfitId)?.layout:Store.get().outfitDraft?.layout):null)||[],saveDraft);
-  function saveDraft(){Store.set({outfitDraft:{items:[...wearing],outfitId:curOutfitId,context:outfitContext,layout:board.positions()}});}
-  $('#showBoard').onclick=()=>{mode='flat';renderStage();};
-  $('#showPerson').onclick=()=>{mode='person';renderStage();};
+  async function saveDraft(){
+    const draft={items:[...wearing],outfitId:curOutfitId,context:outfitContext,layout:board.positions()};
+    if(Store.set({outfitDraft:draft})===false)return;
+    const query=fromGuide?'?guide=1':'';
+    if(location.search===query)return;
+    try{
+      await LocalState.flush();
+      history.replaceState(history.state,'',location.pathname+query+location.hash);
+    }catch{toast('本机草稿保存失败，请重试保存');}
+  }
+  function switchPreview(next){
+    preview();mode=next;
+    renderStage();
+  }
+  $('#showBoard').onclick=()=>switchPreview('flat');
+  $('#showPerson').onclick=()=>switchPreview('person');
   addEventListener('tryon-accepted',()=>{if(generating){$('#stageProgress').textContent='已提交，可离开本页';$('#openTasks').hidden=false;}});
   addEventListener('tryon-stage',e=>{if(generating)$('#stageProgress').textContent=e.detail;});
   function anchorId(){return wearing.find(id=>itemById(id)?.ownership==='wishlist')||(aiAround&&wearing.includes(aiAround)?aiAround:null)||wearing.find(isPresetItem)||null;}
-  function contextLabel(){const trial=wearing.some(id=>itemById(id)?.ownership==='wishlist');$('#outfitContext').textContent=[trial?'试搭 · 含未购买衣物':wearing.some(isPresetItem)?'预设试搭':'',outfitContext.date,outfitContext.scene,outfitContext.temperature===null?'':outfitContext.temperature+'°C',ruleReason].filter(Boolean).join(' · ');}
+  const sceneSelect = $('#outfitScene');
+  sceneSelect.replaceChildren(...WardrobeModel.scenes.map(scene => new Option(scene,scene)));
+  sceneSelect.onchange = () => {
+    outfitContext=WardrobeModel.context({...outfitContext,scene:sceneSelect.value});
+    ruleReason='';
+    contextLabel();
+    saveDraft();
+  };
+  function contextLabel(){
+    sceneSelect.value=outfitContext.scene;
+    const trial=wearing.some(id=>itemById(id)?.ownership==='wishlist');$('#outfitContext').textContent=[trial?'试搭 · 含未购买衣物':wearing.some(isPresetItem)?'预设试搭':'',outfitContext.date,outfitContext.temperature===null?'':outfitContext.temperature+'°C',ruleReason].filter(Boolean).join(' · ');}
   let suggestRows=null;
   function setSuggestHint(hint,dateKey,loading=false){
     if(!hint)return;
@@ -63,7 +98,7 @@
       if(temp===null&&chosenDate===outfitContext.date&&outfitContext.temperature!==null)temp=outfitContext.temperature;
       outfitContext=WardrobeModel.context({date:chosenDate,scene:f.elements.scene.value,temperature:temp});
       const anchor=anchorId(),pool=recommendationItems(anchor),r=WardrobeModel.recommend(pool.length?pool:presetItems(),anchor,outfitContext,Store.get().profile.pref);
-      board.restore([]);wearing=r.items;ruleReason=r.reason;curOutfitId=null;renderAll();applyTryon();d.close();if(!wearing.length)toast('先添加自己的衣服，或选择一件预设试搭');
+      board.restore([]);wearing=r.items;ruleReason=r.reason;curOutfitId=null;renderAll();applyTryon();d.close();preview();if(!wearing.length)toast('先添加自己的衣服，或选择一件预设试搭');
     }catch(e){toast(e.message);}};document.body.append(d);d.showModal();
   };
   /* ---------- 模特与上身合成 ---------- */
@@ -76,16 +111,30 @@
   function setLoading(on) {
     $('#genLoading').classList.toggle('show',on);
     $('#btnGenerate').disabled=on||!aiCaps.TRYON?.available;$('#btnGenerate').title=aiCaps.TRYON?.reason||'';
-    $('#btnGenerate').textContent=on?'处理中…':aiCaps.TRYON?.available?'生成试穿':'试穿服务暂不可用';
+    $('#btnGenerate').textContent=on?'处理中…':localCollage?'保存拼贴':aiCaps.TRYON?.available?'生成试穿':'试穿服务暂不可用';
     $('#previewKind').textContent=genImage?'AI 试穿效果':'试衣照片';contextLabel();
   }
 
   function renderStage() {
     const m = curModel();
     const wrap = $("#modelWrap");
+    updateResultLink();
     const flat=mode==="flat";$(".stage").classList.toggle("flat",flat);
     $("#showBoard").setAttribute("aria-pressed",flat);$("#showPerson").setAttribute("aria-pressed",!flat);
-    $("#boardSpace").hidden=!flat;$("#boardTools").hidden=!flat||!wearing.length;wrap.hidden=flat;$("#previewKind").hidden=flat;
+    $("#boardSpace").hidden=!flat;$("#boardTools").hidden=!flat||!wearing.length;wrap.hidden=flat;$("#previewKind").hidden=flat||!$("#resultLink").hidden;
+    const pieces=$('#selectedPieces');
+    pieces.hidden=flat||!wearing.length;
+    if(!pieces.hidden){
+      pieces.replaceChildren(...wearing.map(itemById).filter(Boolean).map(item=>{
+        const row=document.createElement('div');
+        row.setAttribute('role','listitem');
+        row.innerHTML=itemImg(item);
+        const label=document.createElement('span');
+        label.textContent=item.cat;
+        row.append(label);
+        return row;
+      }));
+    }
     board.update(wearing);if(flat){setLoading(generating);return;}
     if (generating) {
       /* 生成等待中：整页遮罩盖住模特与抽屉；台上保留旧生成图（没有则模特底图），失败时旧图不丢 */
@@ -152,33 +201,100 @@
   let tryonSeq=0;
   function applyTryon() {
     tryonSeq++;
-    generating=false;genImage=null;
+    generating=false;genImage=null;resultId=null;
     renderStage();saveDraft();
   }
+  let checkingHistory=null, resultId=null;
+  function showSavedResult(id){
+    AppNav.go('history.html?record='+encodeURIComponent(id));
+  }
+  function updateResultLink(){
+    const link=$('#resultLink');
+    const record=resultId&&Store.get().history.find(r=>r.id===resultId);
+    link.hidden=!record;
+    if(!record)return;
+    link.textContent='查看搭配 ›';
+    link.onclick=()=>showSavedResult(record.id);
+  }
+  function askExisting(record){
+    const dialog=$('#repeatTryon');
+    dialog.returnValue='cancel';
+    $('#repeatPhoto').src=MediaCache.src(record.image);
+    $('#repeatTitle').textContent=localCollage?'这套搭配已有拼图':'这套搭配已有试穿结果';
+    $('#repeatNote').textContent=(record.selectionHash?'模特和衣物相同。':'旧记录的模特和衣物编号相同，照片可能已更新。')+
+      (localCollage?'重新生成会另存一张拼图。':'查看免费，重新生成成功会扣一次试穿次数。');
+    dialog.showModal();
+    return new Promise(resolve=>{
+      dialog.onclose=()=>resolve(dialog.returnValue);
+    });
+  }
+  function findExisting(snapshot,hash){
+    const ids=snapshot.items.map(i=>i.id);
+    const kind=localCollage?'collage':'tryon';
+    return Store.get().history.filter(r=>r.kind===kind&&r.image&&r.modelId===snapshot.model.id&&
+      sameGarments(r.items,ids)&&(!r.selectionHash||r.selectionHash===hash))
+      .sort((a,b)=>Number(!!b.selectionHash)-Number(!!a.selectionHash)||b.time-a.time)[0];
+  }
   async function doTryon() {
-    if(generating)return;
+    if(generating||checkingHistory)return;
     if(!wearing.length){toast('请先选择衣物');return;}
-    if(wearing.length>4||wearing.some(id=>['配饰','包包'].includes(itemById(id)?.cat))){toast('真人试穿限 1～4 件，请先移除包包和配饰。');return;}
-    mode='person';$('#stageProgress').textContent='正在准备照片，请留在本页';$('#openTasks').hidden=true;
+    if(!localCollage&&(wearing.length>4||wearing.some(id=>['配饰','包包'].includes(itemById(id)?.cat)))){toast('真人试穿限 1～4 件，请先移除包包和配饰。');return;}
     const seq=++tryonSeq,epoch=LocalState.epoch,partition=LocalState.key;
     const snapshot={layout:board.positions(),items:structuredClone(wearing.map(itemById).filter(Boolean)),model:structuredClone(curModel()),outfitId:curOutfitId,time:Date.now(),base:defaultModelSrc(),context:structuredClone(outfitContext)};
     const current=()=>epoch===LocalState.epoch&&partition===LocalState.key&&!LocalState.locked;
-    generating=true;renderStage();
+    checkingHistory=seq;
     try {
       const modelImage=snapshot.model.dataUrl||await srcToDataUrl(snapshot.base,1200);
       const items=await Promise.all(snapshot.items.map(async it=>({id:it.id,category:it.cat,image:await itemDataUrl(it)})));
+      const encoded=(await MediaCache.encode({modelImage,items})).value;
+      const identity=WardrobeModel.tryonIdentity(snapshot.model.id,encoded.modelImage,encoded.items);
+      const selectionHash=await MediaCache.digest(new TextEncoder().encode(identity));
       if(!current()||seq!==tryonSeq)return;
-      const r=await AI.tryon(modelImage,items,{modelId:snapshot.model.id,outfitId:snapshot.outfitId||'',scene:snapshot.context.scene,context:snapshot.context});
-      const image=r.image;
-      if(!image)throw Error('未生成图片，请重试');
+      const previous=findExisting(snapshot,selectionHash);
+      const meta={modelId:snapshot.model.id,outfitId:snapshot.outfitId||'',scene:snapshot.context.scene,context:snapshot.context};
+      if(previous){
+        const action=await askExisting(previous);
+        if(!current()||seq!==tryonSeq||action==='cancel')return;
+        if(!Store.get().history.some(r=>r.id===previous.id)){toast('这条记录已移除，请重试');return;}
+        if(action==='view')return showSavedResult(previous.id);
+        if(action!=='regenerate')return;
+        meta.regenerateFrom=previous.id;
+      }
+      checkingHistory=null;
+      generating=true;
+      preview();
+      mode=localCollage?'flat':'person';
+      $('#stageProgress').textContent='正在准备照片，请留在本页';
+      $('#openTasks').hidden=true;
+      renderStage();
+      const r=localCollage?await AI.localCollage(snapshot,selectionHash):await AI.tryon(modelImage,items,meta);
       if(!current())return;
-      // Remote records arrive through sync; a deleted result must never be reinserted here.
-      if(seq===tryonSeq){genImage=image;toast('试穿效果已保存');}
+      if(!r.image)throw Error('未生成图片，请重试');
+      // The server owns history. A late response must not resurrect a deleted record.
+      if(seq===tryonSeq){
+        genImage=localCollage?null:r.image;
+        resultId=r.record?.id;
+        toast(localCollage?'演示拼贴已保存':'试穿效果已保存');
+      }
     }catch(e){if(current()&&!e.handled)toast(e.message||'生成失败，请重试');}
-    finally{if(current()&&seq===tryonSeq){generating=false;renderStage();}}
+    finally{
+      if(checkingHistory===seq)checkingHistory=null;
+      if(current()&&seq===tryonSeq){generating=false;renderStage();}
+    }
   }
   $('#btnGenerate').onclick=doTryon;
-  $('#btnSaveOutfit').onclick=async()=>{const o=await saveOutfitDialog(wearing,curOutfitId,false,outfitContext,board.positions());if(o){curOutfitId=o.id;saveDraft();syncFav();renderOutfitGrid();}};
+  async function saveCurrentOutfit(favorite=false) {
+    const o=await saveOutfitDialog(wearing,curOutfitId,favorite,outfitContext,board.positions());
+    if(!o)return;
+    curOutfitId=o.id;
+    if(outfitContext.scene!==o.context.scene)ruleReason='';
+    outfitContext=o.context;
+    contextLabel();
+    await saveDraft();
+    syncFav();
+    renderOutfitGrid();
+  }
+  $('#btnSaveOutfit').onclick=()=>saveCurrentOutfit();
 
   /* ---------- 模特角标 ---------- */
   function renderModelBadge() {
@@ -190,7 +306,7 @@
   /* ---------- 穿搭 tab（场景筛选；被删衣服的搭配不再展示） ---------- */
   let dScene = "全部";
   function renderSceneChipsD() {
-    const scenes = ["全部", "通勤", "约会", "旅行", "日常"];
+    const scenes = SCENES.map(scene=>scene.key);
     $("#sceneChipsD").innerHTML = scenes.map(c =>
       `<button class="dchip ${c === dScene ? "on" : ""}" data-c="${c}">${c}</button>`).join("");
     $$("#sceneChipsD .dchip").forEach(c => c.addEventListener("click", () => {
@@ -206,8 +322,9 @@
         </div>`).join("");
     $$("[data-o]").forEach(c => c.addEventListener("click", () => {
       const o = outfitById(c.dataset.o);
-      wearing = o.items.filter(id=>itemById(id)); curOutfitId = o.id; board.restore(o.layout);outfitContext=WardrobeModel.context(o.context||{scene:o.scene});ruleReason=""; /* 旧生成图交给 doTryon 统一管理，失败时留旧图 */
+      wearing = o.items.filter(id=>itemById(id)); curOutfitId = o.id; board.restore(o.layout);outfitContext=savedOutfitContext(o);ruleReason=""; /* 旧生成图交给 doTryon 统一管理，失败时留旧图 */
       renderAll(); applyTryon();
+      preview();
       savedToast(`已打开搭配「${o.name}」`);
     }));
     bindAdd();
@@ -265,14 +382,13 @@
     }
     if(!takenOff&&it.ownership==='wishlist')wearing=wearing.filter(w=>w===id||itemById(w)?.ownership!=='wishlist');
     ruleReason="";aiAround = takenOff ? null : id;
-    curOutfitId = null;                                 /* 旧生成图交给 doTryon 统一管理，失败时留旧图 */
     renderAll(); applyTryon();
     savedToast(takenOff ? `已取消选择「${it.name}」` : `已选中「${it.name}」`);
   }
 
   /* ---------- AI 搭配 ---------- */
   function hasUploads() { return selectableItems().length > 0; }
-  function syncAIBtn() { if(matching)return;$('#btnAI').disabled=matching||!hasUploads()||!aiCaps.RECOMMEND?.available;$('#btnAI').textContent=aiCaps.RECOMMEND?.available?'AI 推荐':'AI 推荐暂不可用';$('#btnAI').title=aiCaps.RECOMMEND?.reason||''; }
+  function syncAIBtn() { if(matching)return;$('#btnAI').disabled=matching||!hasUploads()||!aiCaps.RECOMMEND?.available;$('#btnAI').textContent=localCollage?'规则推荐':aiCaps.RECOMMEND?.available?'AI 推荐':'AI 推荐暂不可用';$('#btnAI').title=aiCaps.RECOMMEND?.reason||''; }
 
   async function aiMatch(around) {
     const btn = $("#btnAI");
@@ -282,16 +398,17 @@
     if(!input.length){toast("请先选择一件预设试搭，或添加自己的衣物");return;}
     const cats=new Set(input.map(i=>i.cat));if(!cats.has("连体裙")&&!(cats.has("上衣")&&cats.has("下装"))){toast("衣物还不够，先添加上衣和下装，或一件连体裙。");return;}
     matching=true;btn.disabled = true;
-    btn.innerHTML = uiIcon('sparkles') + ' AI 正在选搭…';
+    btn.innerHTML = uiIcon('sparkles') + ' 正在选搭…';
     Track.send("recommend_click", { around: !!around });
     try {
-      const r = await AI.recommend(input, around, outfitContext);
-      if(seq!==tryonSeq||epoch!==LocalState.epoch||key!==LocalState.key||LocalState.locked)return;
+      const context=outfitContext;
+      const r = await AI.recommend(input, around, context);
+      if(context!==outfitContext||seq!==tryonSeq||epoch!==LocalState.epoch||key!==LocalState.key||LocalState.locked)return;
       if (r.items && r.items.length) {
         board.restore([]);ruleReason=r.reason||"";wearing = r.items.filter(id=>input.some(i=>i.id===id)&&itemById(id));
         curOutfitId = null;   /* 旧生成图交给 doTryon 统一管理，失败时留旧图 */
         renderAll();
-        await applyTryon();
+        await applyTryon();preview();
         toast(r.reason
           ? r.reason
           : (around ? "已选好能和这件衣服搭配的单品" : "已选好一套搭配"));
@@ -309,7 +426,7 @@
       toast("没有可搭配的衣物，请先添加");
       return;
     }
-    if(!recommendationItems(anchorId()).length&&presetItems().length){if(!confirm('还没有自己的衣服。要用预设单品体验免费选搭吗？'))return;const choice=WardrobeModel.recommend(presetItems(),null,outfitContext,Store.get().profile.pref);wearing=choice.items;curOutfitId=null;ruleReason=choice.reason;renderAll();applyTryon();return;}
+    if(!recommendationItems(anchorId()).length&&presetItems().length){if(!confirm('还没有自己的衣服。要用预设单品体验免费选搭吗？'))return;const choice=WardrobeModel.recommend(presetItems(),null,outfitContext,Store.get().profile.pref);wearing=choice.items;curOutfitId=null;ruleReason=choice.reason;renderAll();applyTryon();preview();return;}
     aiMatch(anchorId());
   });
 
@@ -322,7 +439,7 @@
   }
   $('#btnFav').onclick=async()=>{
     if(curOutfitId&&outfitById(curOutfitId)){toggleFavorite(curOutfitId);syncFav();}
-    else{const o=await saveOutfitDialog(wearing,null,true,outfitContext,board.positions());if(o){curOutfitId=o.id;saveDraft();syncFav();renderOutfitGrid();}}
+    else await saveCurrentOutfit(true);
   };
 
   /* ---------- tab 切换 ---------- */
@@ -336,37 +453,37 @@
     $("#paneOutfit").style.display = t === "outfit" ? "flex" : "none";
   }));
 
-  /* ---------- 抽屉把手拖拽：按住横线上拉看更多衣服，下拉回到默认高度为极限 ---------- */
-  const stageEl = $(".stage");
-  const grabEl = $(".drawer .grab");
-  const stageMax = () => Math.round(window.innerHeight * (window.innerHeight<=700 ? 0.64 : 0.66));  /* 默认高度 = CSS 的 56dvh */
-  new ResizeObserver(()=>stageEl.style.setProperty('--controls-height',$('.tryon-controls').getBoundingClientRect().height+'px')).observe($('.tryon-controls'));
-  new ResizeObserver(()=>stageEl.classList.toggle("folded",stageEl.clientHeight<$(".tryon-controls").offsetHeight+255)).observe(stageEl);
-  const stageMin = () => Math.max(Math.round(window.innerHeight * 0.24),$('.tryon-controls').getBoundingClientRect().height+130);  /* 拉满时模特区收到 24dvh */
-  let gDrag = null;
-  grabEl.addEventListener("pointerdown", e => {
-    gDrag = { y: e.clientY, h: stageEl.getBoundingClientRect().height };
-    stageEl.classList.remove("snap");
-    grabEl.setPointerCapture(e.pointerId);
-    e.preventDefault();
-  });
-  grabEl.addEventListener("pointermove", e => {
-    if (!gDrag) return;
-    const h = Math.min(stageMax(), Math.max(stageMin(), gDrag.h + (e.clientY - gDrag.y)));
-    stageEl.style.height = h + "px";
-  });
-  const gEnd = () => {
-    if (!gDrag) return;
-    gDrag = null;
-    /* 松手吸附到更近的一端 */
-    const h = stageEl.getBoundingClientRect().height;
-    const to = (h - stageMin() < stageMax() - h) ? stageMin() : stageMax();
-    stageEl.classList.add("snap");
-    stageEl.style.height = to + "px";
+  const options=$('#tryOptions');
+  $('#openOptions').onclick=()=>options.showModal();
+  $('#closeOptions').onclick=()=>options.close();
+  $('#btnSuggest').addEventListener('click',()=>options.close(),true);
+  const stage=$('.stage'),tray=$('#resizeTray');
+  let trayMode='normal',swipe;
+  function setTray(next){
+    trayMode=next;
+    stage.dataset.tray=next;
+    tray.setAttribute('aria-expanded',String(next==='more'));
+    tray.setAttribute('aria-label',next==='normal'?'展开衣橱':'恢复默认布局');
+  }
+  function preview(){if(trayMode==='more')setTray('normal');}
+  let dragged=false;
+  tray.onclick=e=>{if(!dragged||!e.detail)setTray(trayMode==='normal'?'more':'normal');};
+  tray.onpointerdown=e=>{
+    if(!e.isPrimary)return;
+    dragged=false;
+    swipe={y:e.clientY,mode:trayMode};
+    tray.setPointerCapture(e.pointerId);
   };
-  grabEl.addEventListener("pointerup", gEnd);
-  grabEl.addEventListener("pointercancel", gEnd);
-
+  tray.onpointerup=e=>{
+    if(!swipe)return;
+    const dy=e.clientY-swipe.y,levels=['more','normal','focus'];
+    if(Math.abs(dy)>16){
+      setTray(levels[Math.max(0,Math.min(2,levels.indexOf(swipe.mode)+Math.sign(dy)))]);
+      dragged=true;
+    }
+    swipe=null;
+  };
+  tray.onpointercancel=()=>{swipe=null;};
   const selectionFingerprint=async()=>{const snapshot=[wearing.map(id=>{const i=itemById(id),photo=i?.dataUrl||'assets/real/'+id+'.png';return [id,i?.cat,photo,i?.originalImage||photo,i?.cutoutImage||null];}),curModel()?.id,curModel()?.dataUrl||defaultModelSrc()];return Entities.json((await MediaCache.encode(snapshot)).value);};
   let displayedSelection=selectionFingerprint();
   function renderAll() {

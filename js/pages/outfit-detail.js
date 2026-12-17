@@ -21,7 +21,8 @@
     function render() {
       const its = items.map(itemById).filter(Boolean);
       let contextNode=$('#detailContext');if(!contextNode){contextNode=document.createElement('p');contextNode.id='detailContext';contextNode.className='outfit-context';$('#pieces').before(contextNode);}
-      contextNode.textContent=[its.some(i=>i.ownership==='wishlist')?'试搭 · 含未购买衣物':'',o.context?.date,o.context?.scene,o.context?.temperature!=null?o.context.temperature+'°C':''].filter(Boolean).join(' · ');
+      const context = savedOutfitContext(o);
+      contextNode.textContent=[its.some(i=>i.ownership==='wishlist')?'试搭 · 含未购买衣物':'',context.date,context.scene,context.temperature!=null?context.temperature+'°C':''].filter(Boolean).join(' · ');
       const changed = items.join(",") !== o.items.join(",");
       const missing=items.length-its.length;$("#missingItems").hidden=!missing;$("#missingItems").textContent=missing ? `有 ${missing} 件衣物已移除，可在编辑搭配中重新选择。` : "";
       if(!its.length){$("#hero").innerHTML="<p>这套搭配的衣物已移除</p>";$("#pieces").innerHTML="";return;}
@@ -73,7 +74,7 @@
       btn.setAttribute("aria-label", on ? "取消收藏搭配" : "收藏搭配");
     }
     $("#btnFav2").addEventListener("click", async () => {
-      if(items.join(",")!==o.items.join(",")){await saveOutfitDialog(items,null,true);return;}
+      if(items.join(",")!==o.items.join(",")){await saveOutfitDialog(items,null,true,savedOutfitContext(o));return;}
       const favs = Store.get().favorites;
       const on = favs.includes(o.id);
       Store.set({ favorites: on ? favs.filter(f => f !== o.id) : [...favs, o.id] });
@@ -85,7 +86,9 @@
     });
     $("#btnTry").addEventListener("click", () => {
       const changed = items.join(",") !== o.items.join(",");
-      AppNav.go(changed ? `tryon.html?items=${items.join(",")}` : `tryon.html?outfit=${o.id}`);
+      const params = new URLSearchParams({outfit:o.id});
+      if (changed) params.set('items',items.join(','));
+      AppNav.go('tryon.html?' + params);
     });
 
     window.addEventListener('data-synced',()=>{render();syncFav();if($('#sheetSwap').classList.contains('show')&&swapFrom){const from=itemById(swapFrom);if(!from){closeSheet('sheetSwap');return;}const ids=selectableItems().filter(x=>x.cat===from.cat&&x.id!==swapFrom).map(x=>x.id).join('|');if(ids!==swapOptions){const selected=swapTo;openSwap(swapFrom);const cell=$$('[data-s]').find(c=>c.dataset.s===selected);if(cell){swapTo=selected;cell.classList.add('on');}}}});

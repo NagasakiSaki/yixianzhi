@@ -1,4 +1,4 @@
-/* Coordinates use a square reference surface. Nothing here contacts a provider. */
+/* Coordinates use a 2:3 portrait surface. Nothing here contacts a provider. */
 class FlatBoard{
   constructor(root,layout,onChange){
     this.root=root;this.restore(layout);this.onChange=()=>{this.edited=true;onChange();};this.active=null;
@@ -25,9 +25,15 @@ class FlatBoard{
   }
   paint(p){
     const el=this.nodes.get(p.id);
-    const clamp=v=>Math.min(1-p.w/2,Math.max(p.w/2,v));
-    p.x=clamp(p.x);p.y=clamp(p.y);
-    Object.assign(el.style,{left:p.x*100+'%',top:p.y*100+'%',width:p.w*100+'%',height:p.w*100+'%',zIndex:p.z});
+    // Match the hit area to the garment, without the empty letterbox on either side.
+    const img=el.querySelector('img');
+    const ratio=img?.naturalWidth && img.naturalHeight ? img.naturalWidth/img.naturalHeight : 1;
+    const w=p.w*Math.min(1,ratio),h=p.w*(2/3)*Math.min(1,1/ratio);
+    if(img?.naturalWidth){
+      p.x=Math.min(1-w/2,Math.max(w/2,p.x));
+      p.y=Math.min(1-h/2,Math.max(h/2,p.y));
+    }
+    Object.assign(el.style,{left:p.x*100+'%',top:p.y*100+'%',width:w*100+'%',height:h*100+'%',zIndex:p.z});
   }
   update(ids){
     if(this.dragging&&this.ids.join()===ids.join())return;this.dragging=false;
@@ -35,17 +41,19 @@ class FlatBoard{
     if(!this.edited)this.layout=[];
     this.ids=list.map(it=>it.id);
     const compact=list.length>3,defaults={
-      上衣:[.28,.29,.52],下装:[.72,.50,.55],鞋子:[.27,.77,.4],连体裙:[.64,.45,.68],
+      上衣:[.33,.24,.63],下装:[.74,.55,.67],鞋子:[.27,.79,.5],连体裙:[.61,.41,.78],
       外套:[.24,.26,.45],包包:[.19,.60,.32],配饰:[.78,.18,.28]
     };
     if(compact)Object.assign(defaults,{上衣:[.49,.26,.37],下装:[.73,.6,.48],鞋子:[.31,.83,.3],外套:[.22,.23,.42],包包:[.2,.57,.26],连体裙:[.62,.46,.58]});
     this.root.replaceChildren();this.nodes=new Map();
     if(!list.length)this.root.innerHTML='<div class="empty-board">'+uiIcon('hanger')+'<b>挑几件，搭一套</b><span>点选下方单品，拖动调整位置</span></div>';
     this.layout=list.map((it,i)=>{
-      const [x,y,w]=list.length===1?[.5,.5,.76]:defaults[it.cat]||[.5,.5,.36];
+      const [x,y,w]=list.length===1?[.5,.5,.82]:defaults[it.cat]||[.5,.5,.36];
       const p={...(this.layout.find(v=>v.id===it.id)||{id:it.id,x,y,w,z:i+1})};
       const b=document.createElement('button');b.dataset.piece=it.id;b.setAttribute('aria-label','移动或缩放'+it.name);
-      b.innerHTML=itemImg(it);this.root.append(b);this.nodes.set(it.id,b);this.paint(p);
+      b.innerHTML=itemImg(it);this.root.append(b);this.nodes.set(it.id,b);
+      b.querySelector('img')?.addEventListener('load',()=>{if(this.nodes.get(it.id)===b)this.paint(p);});
+      this.paint(p);
       let drag;
       b.onpointerdown=e=>{
         if(!e.isPrimary||e.button!==0)return;
@@ -54,8 +62,8 @@ class FlatBoard{
       };
       b.onpointermove=e=>{
         if(!drag||drag.pointer!==e.pointerId)return;
-        const side=this.root.clientWidth;if(!side)return;
-        p.x=drag.x+(e.clientX-drag.cx)/side;p.y=drag.y+(e.clientY-drag.cy)/side;this.paint(p);
+        const {width,height}=this.root.getBoundingClientRect();if(!width||!height)return;
+        p.x=drag.x+(e.clientX-drag.cx)/width;p.y=drag.y+(e.clientY-drag.cy)/height;this.paint(p);
       };
       b.onlostpointercapture=()=>{if(drag){drag=null;this.dragging=false;this.onChange();}};
       b.onkeydown=e=>{
@@ -68,14 +76,14 @@ class FlatBoard{
   }
   positions(){return this.layout.map(p=>({...p}));}
   async snapshot(items,positions){
-    const canvas=document.createElement('canvas');canvas.width=canvas.height=920;
-    const ctx=canvas.getContext('2d');ctx.fillStyle='#f5f5f2';ctx.fillRect(0,0,920,920);
+    const canvas=document.createElement('canvas');canvas.width=920;canvas.height=1380;
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#f5f5f2';ctx.fillRect(0,0,canvas.width,canvas.height);
     for(const p of positions.sort((a,b)=>a.z-b.z)){
       const it=items.find(v=>v.id===p.id);const img=new Image();
       img.src=await MediaCache.url(it.dataUrl||'assets/real/'+it.id+'.png');
       try{await img.decode();}catch{if(it.dataUrl)throw Error('请先加载完整衣物照片');img.src='assets/real/'+it.id+'.jpg';await img.decode();}
       const scale=p.w*920/Math.max(img.naturalWidth,img.naturalHeight),w=img.naturalWidth*scale,h=img.naturalHeight*scale;
-      ctx.drawImage(img,p.x*920-w/2,p.y*920-h/2,w,h);
+      ctx.drawImage(img,p.x*canvas.width-w/2,p.y*canvas.height-h/2,w,h);
     }
     return canvas.toDataURL('image/jpeg',.87);
   }

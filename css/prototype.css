@@ -256,7 +256,17 @@ button:focus-visible,a:focus-visible,[role=button]:focus-visible {outline:2px so
 
 [data-page=tryon] .stage{--controls-height:120px}[data-page=tryon] .tryon-controls{position:absolute;bottom:34px;left:14px;right:14px;z-index:6}[data-page=tryon] .tryon-actions{position:static}[data-page=tryon] .outfit-context{padding:4px 2px 8px;max-height:72px;overflow:auto;border-radius:8px}[data-page=tryon] .model-wrap{margin-bottom:calc(var(--controls-height) + 10px);height:calc(100% - var(--controls-height) - 80px)}
 
-.placed-art{display:block;position:relative;width:100%;aspect-ratio:1;grid-column:1/-1;isolation:isolate}
+.placed-art{display:block;position:relative;width:100%;aspect-ratio:2/3;grid-column:1/-1;isolation:isolate}
 .placed-art>span{position:absolute;transform:translate(-50%,-50%);display:block}
 .placed-art>span img{display:block;width:100%!important;height:100%!important;object-fit:contain!important;transform:none!important}
-.ocard .collage:has(.placed-art){display:grid;place-items:center}.ocard .placed-art{max-height:150px;max-width:150px}.ocard .ofoot{z-index:101}#hero .placed-art{max-width:320px;grid-column:1/-1;align-self:center;margin:auto;max-height:100%}
+.ocard .collage:has(.placed-art){display:grid;place-items:center}.ocard .placed-art{max-width:100px}.ocard .ofoot{z-index:101}#hero .placed-art{max-width:min(260px,30dvh);grid-column:1/-1;align-self:center;margin:auto;max-height:100%}
+.tryon-conditions{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.tryon-scene{display:flex;flex:none;align-items:center;gap:6px;min-height:44px;padding:0 8px;border-radius:8px;background:#fff;color:#444;font-size:13px}
+.tryon-scene select{min-height:44px;border:0;background:transparent;color:var(--ink);font:inherit;font-weight:700;cursor:pointer}
+[data-page=tryon] .tryon-conditions .outfit-context{min-width:0;padding:4px 6px}
+#continueGuide{min-height:44px;margin-right:8px;background:#fff}
+#continueGuide[hidden]{display:none}
+.tryon-conditions .outfit-context{flex:1}
+#continueGuide{flex:none;padding:0 10px;margin:0}
+
+#vScene{max-width:68%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}

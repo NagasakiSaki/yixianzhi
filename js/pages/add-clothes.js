@@ -1,6 +1,12 @@
 renderStatusbar();
 (()=>{
-const editingId=new URLSearchParams(location.search).get('id'),initial=Store.get().customItems.find(i=>i.id===editingId);
+const params=new URLSearchParams(location.search);
+const fromGuide=params.get('guide')==='1';
+$('#garmentBack').onclick=()=>{
+  if(fromGuide)return AppNav.replace('onboarding.html?step=3');
+  return AppNav.back('home.html');
+};
+const editingId=params.get('id'),initial=Store.get().customItems.find(i=>i.id===editingId);
 const key=LocalState.key,epoch=LocalState.epoch,current=()=>LocalState.key===key&&epoch===LocalState.epoch&&!LocalState.locked;
 const form=$('#garmentForm'),strip=$('#batchStrip'),save=$('#saveGarment'),status=$('#pickStatus'),album=$('#fileInput'),camera=$('#camInput');
 const fields={Name:'name',Category:'cat',Scene:'scene',Ownership:'ownership',Warmth:'warmth',Color:'color'};
@@ -98,7 +104,10 @@ form.onsubmit=async e=>{
      if(q.changed)delete item.processing;return WardrobeModel.validate(item);
    });
    if(Store.set({customItems:[...items,...rest],pendingUpload:null})===false)throw Error('资料正在切换，请稍后重试');
-   submitted=items;await LocalState.flush();if(current())await AppNav.go('wardrobe.html');
+   submitted=items;await LocalState.flush();if(current()){
+     if(fromGuide)await AppNav.replace('onboarding.html?step=4');
+     else await AppNav.go('wardrobe.html');
+   }
  }catch(err){status.textContent=err.message||'保存失败，请重试';toast(status.textContent);}
  finally{lock(false);if(submitted)$('#removeDraft').hidden=true;}
 };
