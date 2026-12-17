@@ -35,6 +35,17 @@
     if(temp!==null&&temp<=12)notes.push('温度较低，别忘了外套，也要看看这套衣服够不够暖。');
     return {items:chosen.map(i=>i.id),missing,reason:notes.join('；')||'已按场景和保暖程度选好搭配',context:ctx,method:'rules'};
   }
-  const api={categories,scenes,normalize,validate,context,tomorrow,recommend};
+  function layout(value,ids){
+    if(!Array.isArray(value)||!Array.isArray(ids)||value.length>7||new Set(value.map(p=>p?.id)).size!==value.length)throw Error('画布格式无效');
+    return value.map(p=>{
+      if(!p||!ids.includes(p.id)||![p.x,p.y,p.w,p.z].every(Number.isFinite)||p.x<0||p.x>1||p.y<0||p.y>1||p.w<.12||p.w>.85||!Number.isInteger(p.z)||p.z<0||p.z>100)throw Error('画布位置无效');
+      return {id:p.id,x:p.x,y:p.y,w:p.w,z:p.z};
+    });
+  }
+  function tryonIdentity(modelId,modelImage,items){
+    const clothes=items.map(i=>[i.id,i.category,i.image]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+    return JSON.stringify([modelId,modelImage,clothes]);
+  }
+  const api={layout,tryonIdentity,categories,scenes,normalize,validate,context,tomorrow,recommend};
   if(typeof module!=='undefined')module.exports=api;else root.WardrobeModel=api;
 })(globalThis);

@@ -61,3 +61,9 @@ INSPECT/CUTOUT/TRYON 的完整输入、检查凭据和本地 adapter 信封见 [
 试穿 done 返回 image 引用、record 与 mock；推荐返回 items/reason；INSPECT 返回 inspection/reason/suggestions；CUTOUT 返回 image/itemId/applied/reason?；旧 VALIDATE 返回 pass 等。SPLIT 由 segment/start 创建，目标 state 为 pending/running/done/fail，稳定衣物 ID 为 c_<jobId>_<index>。父任务 done 不表示所有目标都成功，客户端展示逐件失败。
 
 旧 /api/segment、detect、segment-one、validate-photo、recommend、tryon 已封闭供应商路径，配置满足时返回 426，缺配置时可返回 503。不能绕过任务和授权。
+
+## 1.7.6 重复试穿与布局
+
+TRYON 结果的历史记录包含 `selectionHash`，由模特编号、照片和排序后的衣物信息计算。旧记录缺少摘要时按编号提示用户核对照片。重新生成时传入 `input.regenerateFrom` 指向原历史记录。服务端核验归属、删除状态、模特和衣物，若已有摘要也核验摘要。记录已变化时返回 409。相同输入从同一结果重复提交时复用任务。
+
+搭配可选传 `layout`，保存各单品的相对位置、宽度和层级，服务端按衣物编号校验。

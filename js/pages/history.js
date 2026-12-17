@@ -15,11 +15,10 @@
 
   function renderGrid() {
     const l = list();
-    $("#countNote").textContent = `共 ${l.length} 张 · 仅自己可见`;
     $("#grid").innerHTML = l.length ? l.map((h, i) => `
       <div class="hcard" data-id="${h.id}" data-i="${i}">
         ${h.image
-          ? `<img src="${MediaCache.src(h.image)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" alt="${h.kind==='tryon'?'AI试穿效果':h.kind==='collage'?'演示拼贴':'旧版记录'}">`
+          ? `<img src="${MediaCache.src(h.image)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" alt="${h.kind==='collage'?'演示拼贴':h.kind==='tryon'?'AI试穿效果':'旧版记录'}">`
           : `<div class="bg" style="background:${tintOf(i)}"></div>
              <div class="fit"><img src="assets/ph/model.svg" alt="试衣照"></div>`}
         <span style="position:absolute;bottom:6px;left:6px;background:#fff;padding:3px 6px;border-radius:6px;font-size:11px">${h.kind==='collage'?'演示拼贴':h.kind==='tryon'?'AI 试穿':'旧版记录'}</span><span class="ck"></span>
@@ -39,13 +38,78 @@
   }
 
   /* ---- 查看器 ---- */
-  let vIndex = 0;
+  let vIndex = 0, activeRecord=null;
+  function matchedOutfit(record) {
+    const matches=Store.get().customOutfits.filter(o=>sameGarments(o.items,record.items));
+    return matches.find(o=>o.id===record.outfitId) ||
+      matches.find(o=>o.scene===(record.context?.scene||record.scene));
+  }
+  function showPiece(item){
+    const dialog=document.createElement('dialog');
+    dialog.className='product-dialog';
+    dialog.innerHTML='<form method="dialog"><h2></h2>'+itemImg(item)+'<p></p><button class="btn btn-primary">关闭</button></form>';
+    dialog.querySelector('h2').textContent=item.name;
+    dialog.querySelector('p').textContent=[item.cat,item.scene,item.color,item.warmth,
+      item.ownership==='wishlist'?'想买':isPresetItem(item.id)?'预设':'我的衣橱'].filter(Boolean).join(' · ');
+    dialog.querySelector('img').style.cssText='width:100%;height:32vh;object-fit:contain';
+    dialog.onclose=()=>dialog.remove();
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+  function renderDetails(record){
+    activeRecord=record.id;
+    const ids=Array.isArray(record.items)?record.items:[];
+    const pieces=ids.map(itemById),available=pieces.filter(Boolean);
+    const saved=matchedOutfit(record);
+    const favorite=$('#vFavorite'),restore=$('#vRestore');
+    $('#vTitle').textContent=record.kind==='tryon'?'AI 试穿':record.kind==='collage'?'演示拼贴':'旧版记录';
+    $('#vCount').textContent=(vIndex+1)+' / '+list().length;
+    $('#vScene').textContent=[record.context?.scene||record.scene,record.model,available.some(i=>i.ownership==='wishlist')?'含想买单品':''].filter(Boolean).join(' · ');
+    const strip=$('#vItems');
+    strip.replaceChildren();
+    if(!ids.length)strip.textContent='这条记录没有保留单品信息';
+    pieces.forEach(item=>{
+      const button=document.createElement('button');
+      if(item){
+        button.innerHTML=itemImg(item)+'<span></span>';
+        button.querySelector('span').textContent=(item.ownership==='wishlist'?'想买 · ':'')+item.name;
+        button.onclick=()=>showPiece(item);
+      }else{
+        button.disabled=true;
+        button.innerHTML='<div class="v-missing">—</div><span>已移除</span>';
+      }
+      strip.append(button);
+    });
+    strip.scrollLeft=0;
+    favorite.disabled=!available.length||available.length!==ids.length;
+    favorite.textContent=saved&&Store.get().favorites.includes(saved.id)?'取消收藏':'收藏搭配';
+    favorite.onclick=async()=>{
+      if(saved)toggleFavorite(saved.id);
+      else await saveOutfitDialog(ids,null,true,savedOutfitContext(record));
+      if(activeRecord===record.id)renderDetails(record);
+    };
+    restore.disabled=!available.length;
+    restore.textContent=available.length<ids.length?'用剩余单品搭配':'重新搭配';
+    restore.onclick=()=>{
+      const params=new URLSearchParams({items:available.map(i=>i.id).join(','),context:JSON.stringify(savedOutfitContext(record))});
+      const model=Store.get().models.find(m=>m.id===record.modelId);
+      if(!model&&!confirm('原试衣照片已移除，使用当前照片重新搭配？'))return;
+      if(model&&Store.set({curModel:model.id})===false)return;
+      AppNav.go('tryon.html?'+params);
+    };
+  }
+  function openRecord(id){
+    const index=list().findIndex(r=>r.id===id);
+    if(index<0){toast('这条试穿记录已移除或尚未同步');return;}
+    openViewer(index);
+  }
+
   function openViewer(i) {
     vIndex = i;
     renderViewer();
     $("#viewer").classList.add("show");
   }
-  function closeViewer() { $("#viewer").classList.remove("show"); }
+  function closeViewer() { activeRecord=null; $("#viewer").classList.remove("show"); }
   /* 打开时整建一次缩略图条；之后切换只换主图+挪选中框，不全量重建（真机不卡） */
   function renderViewer() {
     const l = list();
@@ -63,9 +127,21 @@
   }
   function updateViewer() {
     const cur = list()[vIndex];
+    if(!cur)return closeViewer();
+    renderDetails(cur);
     if (cur && cur.image) {
       $("#vPhoto").style.background = "#1a1a1c";
-      $("#vPhoto").innerHTML = `<img src="${MediaCache.src(cur.image)}" style="max-width:100%;max-height:100%;border-radius:20px;object-fit:contain">`;
+      $("#vPhoto").innerHTML = `<img src="${MediaCache.src(cur.image)}" alt="AI试穿效果" style="max-width:100%;max-height:100%;border-radius:20px;object-fit:contain">`;
+      /* 旧记录可能保存了模型返回的横条图；查看时按竖幅居中裁切展示，新记录本身已按人物照比例保存 */
+      const img = $("#vPhoto img");
+      const fitLegacy = () => {
+        if (cur.kind!=='collage' && img.naturalWidth > img.naturalHeight) {
+          img.style.width = "100%"; img.style.height = "100%";
+          img.style.objectFit = "cover"; img.style.background = "#fff";
+        }
+      };
+      img.addEventListener("load", fitLegacy);
+      if (img.complete) fitLegacy();
     } else {
       $("#vPhoto").style.background = tintOf(vIndex);
       $("#vPhoto").innerHTML = `<img src="assets/ph/model.svg">`;
@@ -96,14 +172,15 @@
 
   renderGrid();
 
-window.addEventListener('data-synced',()=>renderGrid());
-
-let taskPolling=false;
-async function refreshTasks(){if(taskPolling||AppAPI.demo||!Store.get().account?.token)return;taskPolling=true;const key=LocalState.key,epoch=LocalState.epoch;try{
- const response=await AppAPI.request('/api/ai/operations');const data=await response.json();if(!response.ok)throw Error(data.error||'任务读取失败');if(key!==LocalState.key||epoch!==LocalState.epoch)return;
- const tasks=data.operations.filter(o=>o.status!=='done'||o.kind==='INSPECT'&&o.inspection!=='passed'||o.kind==='CUTOUT'&&!o.applied);
- $('#taskList').innerHTML=tasks.map(o=>'<div style="padding:16px 0;border-bottom:1px solid var(--line)"><strong>'+({TRYON:'试穿',RECOMMEND:'搭配推荐',SPLIT:'衣物整理',VALIDATE:'照片检查',INSPECT:'照片检查',CUTOUT:'去背景'}[o.kind]||'AI 任务')+'</strong><p style="margin:8px 0">'+escapeHTML(['queued','running'].includes(o.status)?'正在处理，可稍后回来查看':o.error||o.reason||'任务未完成')+'</p>'+(['failed','unknown'].includes(o.status)?(o.kind==='SPLIT'?'<a href="wardrobe.html" class="btn btn-ghost">查看衣橱任务</a>':'<button class="btn btn-ghost" data-task-retry="'+o.operationId+'">重试</button>'):'')+'</div>').join('');
- $('#taskList').querySelectorAll('[data-task-retry]').forEach(button=>button.onclick=async()=>{if(!confirm('重试会再次调用 AI 服务，继续吗？'))return;button.disabled=true;try{await Consent.ensure();await AI.submit('/api/ai/operations/'+button.dataset.taskRetry+'/retry',{});toast('任务已提交');}catch(e){if(!e.handled)toast(e.message);}finally{button.disabled=false;refreshTasks();}});
- await CloudSync.run();
-}catch(e){if(key===LocalState.key&&epoch===LocalState.epoch)$('#taskList').textContent='任务状态暂时无法读取，可稍后重试';}finally{taskPolling=false;}}
-refreshTasks();setInterval(refreshTasks,5000);
+  const targetRecord=new URLSearchParams(location.search).get('record');
+  if(targetRecord){
+    history.replaceState(history.state,'',location.pathname+'#photos');
+    openRecord(targetRecord);
+  }
+  window.addEventListener('data-synced',()=>{
+    renderGrid();
+    if(!activeRecord)return;
+    const index=list().findIndex(r=>r.id===activeRecord);
+    if(index<0)closeViewer();
+    else openViewer(index);
+  });

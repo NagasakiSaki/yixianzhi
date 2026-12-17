@@ -1,4 +1,6 @@
 renderStatusbar();
+const fromGuide=new URLSearchParams(location.search).get('guide')==='1';
+$('#garmentBack').onclick=()=>fromGuide?AppNav.replace('onboarding.html?step=3'):AppNav.back();
 const editingId=new URLSearchParams(location.search).get('id');
 const initial=Store.get().customItems.find(i=>i.id===editingId),key=LocalState.key,epoch=LocalState.epoch;
 let photo=initial?.originalImage||initial?.dataUrl||null,changedPhoto=false,picking=0,saving=false,savedId=initial?.id||'c_'+crypto.randomUUID();
@@ -24,5 +26,5 @@ if(initial&&latest.updatedAt!==initial.updatedAt)throw Error('衣物已在其他
 if(s.customItems.length>=1000&&!latest)throw Error('已达到衣物数量上限');
 const item=WardrobeModel.normalize({...latest,id:savedId,name,cat:$('#garmentCategory').value,scene:$('#garmentScene').value,ownership:$('#garmentOwnership').value,warmth:$('#garmentWarmth').value,color:$('#garmentColor').value.trim(),originalImage:photo,cutoutImage:changedPhoto?null:latest?.cutoutImage||null,ph:'tee',source:'manual',createdAt:latest?.createdAt||Date.now(),updatedAt:Date.now()});
 if(changedPhoto)delete item.processing;WardrobeModel.validate(item);
-if(Store.set({customItems:[item,...s.customItems.filter(i=>i.id!==savedId)],pendingUpload:null})===false)throw Error('资料正在切换，请稍后重试');await LocalState.flush();await AppNav.go('wardrobe.html');
+if(Store.set({customItems:[item,...s.customItems.filter(i=>i.id!==savedId)],pendingUpload:null})===false)throw Error('资料正在切换，请稍后重试');await LocalState.flush();if(fromGuide)await AppNav.replace('onboarding.html?step=4');else await AppNav.go('wardrobe.html');
 }catch(err){toast(err.message||'保存失败，请重试');}finally{saving=false;$('#saveGarment').disabled=false;}};

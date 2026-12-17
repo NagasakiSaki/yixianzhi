@@ -37,13 +37,29 @@ function execute(owner,kind,input,id){return (async()=>{
  if(kind==='TRYON'){
   if(!result.image&&!auth.demo)throw fail('模型未返回有效图片',502);
   const image=picture(owner,result.image||(auth.demo?real.modelImage:null));
-  const record={id:'h_'+id,operationId:id,modelId:input.modelId,outfitId:input.outfitId||null,items:input.items.map(i=>i.id),scene:input.scene,context:input.context,time:Date.now(),image,kind:auth.demo?'collage':'tryon'};
+  const selectionHash=tryonHash(input);
+  const record={id:'h_'+id,selectionHash,operationId:id,modelId:input.modelId,outfitId:input.outfitId||null,items:input.items.map(i=>i.id),scene:input.scene,context:input.context,time:Date.now(),image,kind:auth.demo?'collage':'tryon'};
   return {value:{image,record,mock:auth.demo},commit:()=>sync.generated(owner,{kind:'history',id:record.id,data:record})};
  }
  if(kind==='VALIDATE'&&!auth.demo&&(result.mock||result.fallback))throw fail('照片质检未完成',502);
  return result;
  })();}
-function start(owner,kind,body,retry=false){let input=prepare(owner,kind,body),cached=control.find(owner,kind,input);
+function tryonHash(input){
+ return media.hash(Buffer.from(require('../js/wardrobe-model').tryonIdentity(input.modelId,input.modelImage,input.items)));
+}
+function start(owner,kind,body,retry=false){
+ let input=prepare(owner,kind,body);
+ if(kind==='TRYON'&&body.regenerateFrom){
+  const sourceId=text(body.regenerateFrom,120);
+  const source=sync.get(owner,'history',sourceId);
+  const record=source?.data;
+  const ids=items=>JSON.stringify([...items].sort());
+  if(!record||source.deleted||(record.selectionHash&&record.selectionHash!==tryonHash(input))||record.modelId!==input.modelId||!Array.isArray(record.items)||
+     ids(record.items)!==ids(input.items.map(i=>i.id)))throw fail('原试穿记录已变化，请刷新后重试',409);
+  // Repeated submissions from the same result share one operation.
+  input={...input,regenerateFrom:sourceId};
+ }
+ let cached=control.find(owner,kind,input);
  // Only a new user action reaches this path. Action receipts are checked first.
  let depth=0;while(kind==='TRYON'&&cached?.status==='done'&&sync.get(owner,'history','h_'+cached.id)?.deleted){if(++depth>1000)throw fail('相同试穿的生成次数已达上限',429);input={...input,previousOperation:cached.id};cached=control.find(owner,kind,input);}
  if(cached&&['done','queued','running'].includes(cached.status))return result(owner,cached.id);configured(kind);checkInputs(owner,kind,input);control.requireConsent(owner);if(kind==='TRYON'){picture(owner,body.modelImage);for(const i of body.items)picture(owner,i.image);}else if(['VALIDATE','INSPECT','CUTOUT'].includes(kind))picture(owner,body.image);return control.start(owner,kind,input,id=>execute(owner,kind,input,id),{retry,renewExpired:retry});}
