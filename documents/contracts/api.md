@@ -6,7 +6,7 @@
 
 JSON 请求/响应，最大 30 MiB。用户接口要求 Authorization: Bearer <token>；验证码登录、健康检查及能力查询例外。注销验证码发送仍需当前会话。身份来自令牌，不能指定 owner。API 响应不缓存。
 
-错误为 {error,code?}；400 参数错误，401 会话失效，403 未授权，409 幂等或重试冲突，410 输入/图片过期，413 大小或容量限制，426 客户端需升级，429 次数/预算/并发限制，503 服务未配置。实体 CAS 冲突作为 push 结果逐条返回。
+错误为 {error,code?}；400 参数错误，401 会话失效，403 未授权，409 幂等或重试冲突，410 输入/图片过期，413 大小或容量限制，426 客户端需升级，429 并发限制，503 服务未配置。实体 CAS 冲突作为 push 结果逐条返回。
 
 ## 已接入路由
 
@@ -36,7 +36,7 @@ JSON 请求/响应，最大 30 MiB。用户接口要求 Authorization: Bearer <t
 | POST /api/track | event,session_id,page,props | 匿名或无统计授权时忽略 |
 | GET /api/admin/stats | days? | 管理员 Bearer ADMIN_TOKEN，最多 30 日 |
 
-aiReady 反映本地 TRYON 的配置及预算开关满足，不证明实际连接、账号授权或模型效果。每项能力以 capabilities 为准。CORS 允许 APK localhost origin 和 ALLOWED_ORIGINS；CORS 不代替鉴权。
+aiReady 反映本地 TRYON 的能力配置满足（内置千问或外部 adapter），不证明实际连接、账号授权或模型效果。每项能力以 capabilities 为准。CORS 允许 APK localhost origin 和 ALLOWED_ORIGINS；CORS 不代替鉴权。
 
 ## 同步结构
 
@@ -60,4 +60,4 @@ INSPECT/CUTOUT/TRYON 的完整输入、检查凭据和本地 adapter 信封见 [
 
 试穿 done 返回 image 引用、record 与 mock；推荐返回 items/reason；INSPECT 返回 inspection/reason/suggestions；CUTOUT 返回 image/itemId/applied/reason?；旧 VALIDATE 返回 pass 等。SPLIT 由 segment/start 创建，目标 state 为 pending/running/done/fail，稳定衣物 ID 为 c_<jobId>_<index>。父任务 done 不表示所有目标都成功，客户端展示逐件失败。
 
-旧 /api/segment、detect、segment-one、validate-photo、recommend、tryon 已封闭供应商路径，配置满足时返回 426，缺配置时可返回 503。不能绕过任务、授权和预算。
+旧 /api/segment、detect、segment-one、validate-photo、recommend、tryon 已封闭供应商路径，配置满足时返回 426，缺配置时可返回 503。不能绕过任务和授权。

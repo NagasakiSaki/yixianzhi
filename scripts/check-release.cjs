@@ -1,5 +1,5 @@
 const {chromium}=require('@playwright/test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-process.env.NODE_ENV='test';process.env.DEMO_MODE='true';process.env.AUTH_SECRET='release-tests-secret-at-least-32-characters';for(const k of ['OPENROUTER_API_KEY','DASHSCOPE_API_KEY','DM_ACCESS_KEY_ID','DM_ACCESS_KEY_SECRET'])process.env[k]='';
+process.env.NODE_ENV='test';process.env.DEMO_MODE='true';process.env.AUTH_SECRET='release-tests-secret-at-least-32-characters';for(const k of ['DASHSCOPE_API_KEY','DM_ACCESS_KEY_ID','DM_ACCESS_KEY_SECRET'])process.env[k]='';
 process.env.DATA_DIR=path.resolve('.tooling/tests/release-'+Date.now());const nativeFetch=global.fetch;global.fetch=(url,o)=>{if(!String(url).startsWith('http://127.0.0.1:'))throw Error('External calls forbidden');return nativeFetch(url,o);};
 Object.assign(process.env,{LOCAL_AI_URL:'http://127.0.0.1:54321/process',LOCAL_AI_VERSION:'demo-test',LOCAL_AI_CAPABILITIES:'INSPECT,CUTOUT,TRYON',AI_GLOBAL_DAILY_MICRO_USD:'1000000',AI_USER_DAILY_MICRO_USD:'1000000',AI_MAX_LOCAL_MICRO_USD:'100'});
 const app=require('../server/server');

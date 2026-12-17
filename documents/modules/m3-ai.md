@@ -1,6 +1,6 @@
 # M3 AI 任务与成本
 
-状态：统一任务入口、服务端授权、预算预留、持久结果和显式重试已接入。使用供应商替身验证；真实模型需部署者配置后联调。
+状态：统一任务入口、服务端授权、持久结果和显式重试已接入。次数配额与费用预算已移除（不做限制）；AI 全部改走千问百炼（DashScope），OpenRouter 已删除。使用供应商替身验证；真实模型需部署者配置后联调。
 
 ## 触发规则
 
@@ -26,21 +26,7 @@
 
 ## 成本控制
 
-次数配额控制操作；每次实际供应商请求单独预留预算。识别、平铺、标签、备用模型调用都经过同一网关。
-
-| 配置 | 含义 |
-|---|---|
-| QUOTA_INSPECT / CUTOUT / SPLIT / TRYON / VALIDATE / RECOMMEND_PER_DAY | 默认 30 / 20 / 5 / 20 / 30 / 50；0 禁用 |
-| AI_GLOBAL_DAILY_MICRO_USD / AI_USER_DAILY_MICRO_USD | 全站/单用户日预留上限；默认 0 关闭 |
-| AI_MAX_OPENROUTER_MICRO_USD / AI_MAX_DASHSCOPE_MICRO_USD / AI_MAX_LOCAL_MICRO_USD | 每次供应商尝试的保守预留；默认 0 关闭 |
-| AI_MAX_OPERATIONS | 全站同时排队/执行默认 12；每账号固定最多 3 |
-| AI_MAX_CONCURRENCY | 供应商并发默认 6 |
-| AI_MAX_ATTEMPTS_PER_OPERATION | 每操作累计最多 16 次尝试 |
-| AI_MAX_OPERATION_MICRO_USD | 每操作累计预留默认 1,000,000 |
-
-金额为整数 micro USD，1 美元 = 1,000,000；按 UTC 日期计日。授权、并发、金额与累计次数在事务中检查并预留，再发送请求。失败、超时和未知结果不退预留；保存供应商请求号及可取得的用量供核对。注销匿名化费用归属，保留全站已用预算。
-
-内部预留不是供应商账单硬上限。部署者必须根据所选模型设置保守单次上限，并在供应商侧设置账户额度。服务端请求/响应有大小和超时限制。
+次数配额（QUOTA_*_PER_DAY）和费用预算（AI_GLOBAL_DAILY_MICRO_USD、AI_USER_DAILY_MICRO_USD、AI_MAX_*_MICRO_USD、AI_MAX_OPERATIONS、AI_MAX_ATTEMPTS_PER_OPERATION、AI_MAX_OPERATION_MICRO_USD 等）已全部移除，服务端不再做次数或金额限制；`ai_usage` 仍记录每次供应商尝试的模型和请求号供核对。仅保留 `AI_MAX_CONCURRENCY`（默认 6）作为并发保护、演示模式禁止出站，以及请求/响应大小和超时限制。额度请在千问百炼控制台设置，避免密钥被滥用。
 
 ## 验证范围
 
@@ -52,4 +38,4 @@
 
 新界面不再启动生成式拆图；上文拆图阶段与恢复仅描述旧任务兼容。INSPECT/CUTOUT/TRYON 由固定本地 adapter 承接，缺任一前置能力真实禁用。普通上传没有模型调用。去背景不改衣物内容；原图保留，回调只在原图相同且衣物存在时合并。
 
-输入输出、用途检查、尺寸、重定向、透明通道、部署与预算配置详见 [本地 AI 契约](../contracts/local-ai.md)。现阶段只验证替身契约，未验证真实模型效果、耗时和账单。
+输入输出、用途检查、尺寸、重定向、透明通道、部署与预算配置详见 [本地 AI 契约](../contracts/local-ai.md)。后端内置 `qwen://dashscope` adapter（`server/ai/qwen-adapter.js`），INSPECT 走 `qwen3-vl-plus`，CUTOUT/TRYON 走 `qwen-image-2.1-pro`，不再需要外部服务。现阶段只验证替身契约，未验证真实模型效果、耗时和账单。

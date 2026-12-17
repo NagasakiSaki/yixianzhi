@@ -24,11 +24,10 @@ const {providerFetch}=require('../ai-control');
    前端流程：detect 先铺占位卡片 → 逐件 segmentOne（限并发2防 DashScope 限流）点亮卡片
 
    替换模型：识别/标签改 config.js 的 MODELS.vision；平铺图改 MODELS.flatImage
-   （注意平铺图现在走 DashScope，非 OpenRouter；换回 OpenRouter 图像模型需改本文件 qwenImageEdit）
    ============================================================ */
 
-const { OPENROUTER_API_KEY, DASHSCOPE_API_KEY, DASHSCOPE_API_BASE, MODELS } = require("./config");
-const { chat, imageMessage, parseJson } = require("./openrouter");
+const { DASHSCOPE_API_KEY, DASHSCOPE_API_BASE, MODELS } = require("./config");
+const { chat, imageMessage, parseJson } = require("./dashscope");
 const { DETECT_PROMPT, flatImagePrompt, TAG_PROMPT, CAT_MAP, mapScene } = require("./prompts");
 
 /* qwen-image-edit（DashScope 百炼）：参考图 + 指令 → 单品平铺图 dataURL。
@@ -91,7 +90,7 @@ async function tagOne(image) {
    前端拿它先铺占位卡片，再逐件调 segmentOne 点亮 */
 async function detect(req) {
   if (!req || !req.image) throw new Error("缺少 image 参数");
-  if (!OPENROUTER_API_KEY) return { items: [{ category: "上衣", description: "我的单品" }], mock: true };
+  if (!DASHSCOPE_API_KEY) return { items: [{ category: "上衣", description: "我的单品" }], mock: true };
 
   let detected = [];
   try {
@@ -115,7 +114,7 @@ async function segmentOne(req) {
   if (!req || !req.image) throw new Error("缺少 image 参数");
   const d = req.target || { category: "上衣", description: "服装" };
 
-  if (!OPENROUTER_API_KEY) {
+  if (!DASHSCOPE_API_KEY) {
     return { item: { image: req.image, category: "上衣", name: d.description || "我的单品" }, mock: true };
   }
 
@@ -161,7 +160,7 @@ async function segment(req) {
   if (!req || !req.image) throw new Error("缺少 image 参数");
 
   /* 没配密钥 → 占位行为：原图直接返回 */
-  if (!OPENROUTER_API_KEY) {
+  if (!DASHSCOPE_API_KEY) {
     return { image: req.image, items: [{ image: req.image, category: "上衣", name: "我的单品" }], mock: true };
   }
 

@@ -1,6 +1,6 @@
 const {chromium}=require('@playwright/test'),assert=require('node:assert/strict'),path=require('node:path');
 process.env.NODE_ENV='test';process.env.DEMO_MODE='true';process.env.AUTH_SECRET='sync-tests-secret-with-over-32-characters';
-for(const k of ['OPENROUTER_API_KEY','DASHSCOPE_API_KEY','DM_ACCESS_KEY_ID','DM_ACCESS_KEY_SECRET'])process.env[k]='';
+for(const k of ['DASHSCOPE_API_KEY','DM_ACCESS_KEY_ID','DM_ACCESS_KEY_SECRET'])process.env[k]='';
 process.env.DATA_DIR=path.resolve('.tooling/tests/sync-'+Date.now());
 const nativeFetch=global.fetch;global.fetch=(url,options)=>{if(!String(url).startsWith('http://127.0.0.1:'))throw Error('External calls prohibited');return nativeFetch(url,options);};
 const app=require('../server/server');

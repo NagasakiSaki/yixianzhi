@@ -1,4 +1,4 @@
-const {providerFetch}=require('../ai-control');
+const { providerFetch } = require('../ai-control');
 /* ============================================================
    AI 能力 ②：虚拟试穿（tryon）
    ------------------------------------------------------------
@@ -7,16 +7,36 @@ const {providerFetch}=require('../ai-control');
    输出    ：{ image: "data:...;base64," | null }       生成的上身效果照
              image=null 时前端自动用叠图兜底。
 
-   当前模型：生图模型 google/gemini-3.1-flash-image（走 OpenRouter）
-   做法：把 模特图 + 上衣/连体裙 + 下装 + 鞋子 一起喂给生图模型，一步生成整套上身图。
-        与旧的 aitryon-plus 相比：鞋子也一起生成，默认模特照片同样可用。
-   替换模型：改 config.js 的 MODELS.tryon；密钥用 server/.env 的 OPENROUTER_API_KEY
+   当前模型：DashScope（千问百炼）· qwen-image-2.1-pro，见 config.js MODELS.tryon
+   做法：把 模特图 + 上衣/连体裙/下装/鞋子 作为参考图交给图生图模型，一步生成整套上身图。
+   替换模型：改 config.js 的 MODELS.tryon；密钥用 server/.env 的 DASHSCOPE_API_KEY
    ============================================================ */
 
-const { OPENROUTER_API_KEY, MODELS } = require("./config");
+const { DASHSCOPE_API_KEY, DASHSCOPE_API_BASE, MODELS } = require("./config");
 
-const API = "https://openrouter.ai/api/v1/chat/completions";
-const imgPart = (url) => ({ type: "image_url", image_url: { url } });
+const IMG_API = `${DASHSCOPE_API_BASE}/api/v1/services/aigc/multimodal-generation/generation`;
+
+/* 兼容两种返回：同步接口返回图片 URL（内容数组里带 image 字段），
+   兼容模式接口返回 message.images[].image_url.url。URL 需下载转为 dataURL 持久化。 */
+async function imageFromResponse(data) {
+  const content = data.output?.choices?.[0]?.message?.content;
+  if (Array.isArray(content)) {
+    const hit = content.find((c) => c && c.image);
+    if (hit) return hit.image;
+  }
+  const compat = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
+  if (compat) return compat;
+  throw new Error("试穿模型未返回图片");
+}
+
+/* DashScope 返回的图片地址是 24 小时有效的签名 URL，下载时不能带鉴权头 */
+async function fetchImage(url) {
+  const resp = await require('../ai-control').boundedResponse(await fetch(url, { signal: AbortSignal.timeout(60000) }));
+  if (!resp.ok) throw new Error(`试穿图片下载失败: HTTP ${resp.status}`);
+  const arr = Buffer.from(await resp.arrayBuffer());
+  const mime = resp.headers.get("content-type") || "image/png";
+  return `data:${mime};base64,${arr.toString("base64")}`;
+}
 
 module.exports = async function tryon(req) {
   if (!req || !Array.isArray(req.items)) throw new Error("缺少 items 参数");
@@ -25,7 +45,7 @@ module.exports = async function tryon(req) {
 
   /* 生成前提：有密钥 + 模特是真实照片。缺任一 → 预期降级（mock），前端走叠图演示模式；
      区别于下面 API 调用失败返回的 {image:null}——那是真失败，前端保持原画面并提示重试 */
-  if (!OPENROUTER_API_KEY || !isReal(req.modelImage)) return { image: null, mock: true };
+  if (!DASHSCOPE_API_KEY || !isReal(req.modelImage)) return { image: null, mock: true };
 
   /* 收集真实衣服图，按 上衣/连体裙 → 下装 → 鞋子 的顺序（与提示词里的序号对应） */
   const top = req.items.find((i) => isReal(i.image) && (i.category === "上衣" || i.category === "连体裙"));
@@ -47,33 +67,37 @@ module.exports = async function tryon(req) {
     `每件单品的颜色、版型、材质细节要忠实还原对应商品图；衣物自然贴合身体、透视和阴影正确，鞋子正确穿在脚上并与地面接触；` +
     `模特原有的衣服或任何被遮挡冲突的部位请自动合理补全，输出干净完整、照片级真实感的全身图片。`;
 
-  const content = [imgPart(req.modelImage), ...garments.map((g) => imgPart(g.img)), { type: "text", text: prompt }];
+  const content = [req.modelImage, ...garments.map((g) => g.img), { type: "text", text: prompt }]
+    .map((c) => (typeof c === "string" ? { image: c } : c));
 
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 120000);
     let data;
     try {
-      const resp = await providerFetch('openrouter', API, {
+      const resp = await providerFetch('dashscope', IMG_API, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${OPENROUTER_API_KEY}`,
+          Authorization: `Bearer ${DASHSCOPE_API_KEY}`,
           "Content-Type": "application/json",
-          "HTTP-Referer": "http://localhost:8394",
-          "X-Title": "ai-wardrobe",
         },
-        body: JSON.stringify({ model: MODELS.tryon, modalities: ["image", "text"], max_tokens:2048, messages: [{ role: "user", content }] }),
+        body: JSON.stringify({
+          model: MODELS.tryon,
+          input: { messages: [{ role: "user", content }] },
+          parameters: { n: 1, watermark: false, prompt_extend: false },
+        }),
         signal: ctrl.signal,
       });
       data = await resp.json();
-      if (!resp.ok || data.error) throw new Error(data.error?.message || `HTTP ${resp.status}`);
+      if (!resp.ok || data.code) throw new Error(data.message || data.code || `HTTP ${resp.status}`);
     } finally {
       clearTimeout(timer);
     }
-    const img = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-    if (!img) throw new Error("模型未返回图片");
-    return { image: img };   // data:image/...;base64,...
+    const img = await imageFromResponse(data);
+    if (img.startsWith("data:")) return { image: img };
+    return { image: await fetchImage(img) };
   } catch (e) {
+    if (e.control) throw e;
     console.warn("试穿生成失败，回退叠图:", e.message);
     return { image: null };
   }

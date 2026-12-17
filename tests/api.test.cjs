@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
 process.env.NODE_ENV='test';process.env.DEMO_MODE='true';process.env.AUTH_SECRET='test-secret-only-at-least-32-characters';
-process.env.OPENROUTER_API_KEY='';process.env.DASHSCOPE_API_KEY='';process.env.DM_ACCESS_KEY_ID='';process.env.DM_ACCESS_KEY_SECRET='';
+process.env.DASHSCOPE_API_KEY='';process.env.DM_ACCESS_KEY_ID='';process.env.DM_ACCESS_KEY_SECRET='';
 process.env.DATA_DIR=path.resolve('.tooling/tests/api-'+Date.now());
 const realFetch=global.fetch;global.fetch=(url,options)=>{if(!String(url).startsWith('http://127.0.0.1:'))throw new Error('External network prohibited in tests');return realFetch(url,options);};
 const app=require('../server/server');

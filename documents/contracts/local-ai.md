@@ -6,11 +6,13 @@
 
 数据路径：Android APK → 衣先知后端 → 部署者的本地 adapter → 模型。APK 只配置衣先知后端根地址。LOCAL_AI_URL 是后端固定调用的完整 HTTP(S) 地址，不接受客户端传入 URL、模型或密钥。LOCAL_AI_TOKEN 仅在服务端通过 Authorization: Bearer 发送；禁止 URL 内账号、查询参数或 fragment，禁止跟随重定向。
 
-后端与模型在同一台电脑时可用 http://127.0.0.1:8789/process。Docker 中的 127.0.0.1 指容器自身；同一 Compose 网络用服务名，Windows Docker Desktop 访问宿主机可用 host.docker.internal。手机的 localhost 指手机本身，不能作为电脑模型地址。跨不可信网络使用 HTTPS。
+默认推荐使用**内置千问 adapter**：`.env` 设 `LOCAL_AI_URL=qwen://dashscope`（或 `LOCAL_AI_MODE=qwen`）、`LOCAL_AI_VERSION`、`LOCAL_AI_CAPABILITIES=INSPECT,CUTOUT,TRYON` 并填 `DASHSCOPE_API_KEY`，后端在本进程内调用 DashScope，不需要另起服务（见 `server/ai/qwen-adapter.js`）。INSPECT 使用 `MODELS.vision`（默认 `qwen3-vl-plus`，走兼容接口），CUTOUT/TRYON 使用 `MODELS.flatImage`/`MODELS.tryon`（默认 `qwen-image-2.1-pro`，走 DashScope 原生多模态接口 `/api/v1/services/aigc/multimodal-generation/generation`），可在 `server/ai/config.js` 修改。
+
+仍可使用外部 adapter：后端与模型在同一台电脑时用 http://127.0.0.1:8789/process。Docker 中的 127.0.0.1 指容器自身；同一 Compose 网络用服务名，Windows Docker Desktop 访问宿主机可用 host.docker.internal。手机的 localhost 指手机本身，不能作为电脑模型地址。跨不可信网络使用 HTTPS。
 
 server/.env.example 中已提供：LOCAL_AI_URL、LOCAL_AI_TOKEN、LOCAL_AI_VERSION、LOCAL_AI_CAPABILITIES（逗号分隔 INSPECT,CUTOUT,TRYON）、LOCAL_AI_TIMEOUT_MS（默认120000，允许20～150000毫秒）。URL/版本/能力缺失时真实禁用。配置存在不代表连接或效果已验证；GET /api/ai/capabilities 返回每项 available/reason 和 connectionVerified:false。TRYON/CUTOUT 同时依赖 INSPECT。
 
-预算须配置 AI_GLOBAL_DAILY_MICRO_USD、AI_USER_DAILY_MICRO_USD、AI_MAX_LOCAL_MICRO_USD 的正整数值。本版不提供零费用绕过模式；这些数字代表内部调用预留额度，不说明本地服务一定收费。INSPECT/CUTOUT 默认每天30/20次；所有调用还受现有并发、单操作累计尝试和额度限制。运行中的任务不会因为修改配置自动重发。
+次数配额和费用预算已移除，不再需要 AI_GLOBAL_DAILY_MICRO_USD、AI_USER_DAILY_MICRO_USD、AI_MAX_LOCAL_MICRO_USD 或 QUOTA_*_PER_DAY；仅保留并发保护。运行中的任务不会因为修改配置自动重发。
 
 ## 三种操作
 
@@ -88,7 +90,7 @@ status 也可为 rejected（例如未发现衣物）或 needs_selection（例如
 
 单张图片最大3 MiB，PNG/JPEG/WebP，宽高64～4096像素、最多16777216像素，拒绝多帧和解码错误；输入/输出均真实解码。CUTOUT 必须有透明像素且与原图宽高相同。解码全局最多2张并发，单次任务的多张输入按顺序校验。供应商请求最大20 MiB、响应最大8 MiB；超时最多150秒。普通上传仍沿用3 MiB文件校验；以上更严格的尺寸/解码要求在 AI 执行前生效。
 
-任务 queued → running → done / failed / unknown。422表示图片或检查不适用，409表示内容/版本变化，429表示次数/预算/并发限制，503表示配置关闭，502表示 adapter 拒绝或响应不符合契约。网络中断/超时可能已执行，记 unknown，保留预留额度且不自动重试。只有用户主动确认才重试，adapter 应按 operationId 去重并能返回已经完成的结果；同一操作可跨显式重试周期再次到达。
+任务 queued → running → done / failed / unknown。422表示图片或检查不适用，409表示内容/版本变化，429表示并发限制，503表示配置关闭，502表示 adapter 拒绝或响应不符合契约。网络中断/超时可能已执行，记 unknown，保留预留额度且不自动重试。只有用户主动确认才重试，adapter 应按 operationId 去重并能返回已经完成的结果；同一操作可跨显式重试周期再次到达。
 
 CUTOUT 完成先保存派生媒体，再在事务中确认衣物存在且 originalImage 未变，只合并 cutoutImage/dataUrl/processing/updatedAt。改名、购买状态和其他字段保留。结果含 applied:true，或 applied:false 和 reason（衣物已移除/原照片已更换）。未应用结果仍可在任务记录看到原因，不恢复已删衣物。原图在衣物存在期间保留；删除和注销仍按媒体回收规则执行。
 
@@ -96,4 +98,4 @@ TRYON 结果图片、history 实体及操作 done 原子提交。账号代次失
 
 ## 验证与待接入
 
-npm test 中的 local-ai.test.cjs 使用拦截式本地供应商替身，覆盖请求信封、成功/拒绝/多目标、非法图片/响应、超时、检查凭据、预算配置、撤回授权、幂等和晚结果。没有向真实模型发请求。替身通过不代表模型语义检查、去背景质量、试穿质量、速度或费用已经验收。配置完成后须在隔离账号做小额真实联调，再开放给用户。
+npm test 中的 local-ai.test.cjs 使用拦截式本地供应商替身，覆盖请求信封、成功/拒绝/多目标、非法图片/响应、超时、检查凭据、撤回授权、幂等和晚结果，以及内置千问 adapter 的 INSPECT/CUTOUT/TRYON 流程。没有向真实模型发请求。替身通过不代表模型语义检查、去背景质量、试穿质量、速度或费用已经验收。配置完成后须在隔离账号做小额真实联调，再开放给用户。

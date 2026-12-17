@@ -1,6 +1,7 @@
 node_modules/
 www/
 .tooling/
+yixianzhi server/
 artifacts/
 test-results/
 .env

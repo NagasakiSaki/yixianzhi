@@ -5,13 +5,13 @@
                around: "id" | null }                围绕某件单品搭配
    输出    ：{ items: [ "id", ... ], reason: "搭配理由" }
 
-   当前模型：OpenRouter · qwen3.6-flash（读衣橱标签做选择），见 config.js MODELS.recommend
+   当前模型：DashScope（千问百炼）兼容接口 · qwen-plus（读衣橱标签做选择），见 config.js MODELS.recommend
    模型失败或没配密钥时自动回退规则搭配。
    替换模型：改 config.js 的 MODELS.recommend；提示词在 prompts.js 的 recommendPrompt
    ============================================================ */
 
-const { OPENROUTER_API_KEY, MODELS } = require("./config");
-const { chat, parseJson } = require("./openrouter");
+const { DASHSCOPE_API_KEY, MODELS } = require("./config");
+const { chat, parseJson } = require("./dashscope");
 const { recommendPrompt } = require("./prompts");
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -75,11 +75,11 @@ module.exports = async function recommend(req) {
   if (!wardrobe.length) return { items: [] };
   const around = req.around || null;
 
-  if (!OPENROUTER_API_KEY) return { ...ruleMatch(wardrobe, around), mock: true };
+  if (!DASHSCOPE_API_KEY) return { ...ruleMatch(wardrobe, around), mock: true };
 
   try {
     const text = await chat(MODELS.recommend, [
-      { role: "user", content: recommendPrompt(wardrobe, around)+'\n用户手动设置的穿搭条件：'+JSON.stringify(req.context||{}) },
+      { role: "user", content: recommendPrompt(wardrobe, around) + '\n用户手动设置的穿搭条件：' + JSON.stringify(req.context || {}) },
     ], { timeoutMs: 30000 });
     const r = parseJson(text);
 
@@ -90,8 +90,8 @@ module.exports = async function recommend(req) {
     }
     return { items, reason: r.reason || "" };
   } catch (e) {
-    if(e.control)throw e;
+    if (e.control) throw e;
     console.warn("搭配推荐模型失败，规则兜底:", e.message);
-    return {...ruleMatch(wardrobe, around), reason:'AI 暂不可用，已使用规则搭配', fallback:true};
+    return { ...ruleMatch(wardrobe, around), reason: 'AI 暂不可用，已使用规则搭配', fallback: true };
   }
 };

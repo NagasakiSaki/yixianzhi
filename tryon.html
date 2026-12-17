@@ -3,13 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f2f2ef">
+<meta name="theme-color" content="#ffffff">
 <title>模特试穿 · 衣先知</title>
 <link rel="stylesheet" href="css/base.css">
 <style>
-  body { background: #f2f2ef; }
+  body { background: #fff; }
   /* 锁定为一屏：模特舞台固定不随页面滚走，只有抽屉内的衣服网格滚动（同 onboarding 的做法） */
-  .app { background: #ecece9; height: 100dvh; min-height: 0; }
+  .app { background: #fff; height: 100dvh; min-height: 0; }
   /* 本页顶部颜色跟随模特图（syncStageBg），关掉全站薄荷色顶部渐变，避免出现割裂色条 */
   .app::before { display: none; }
   /* 模特舞台 */
@@ -17,7 +17,7 @@
     position: relative;
     height: 56dvh;
     display: flex; align-items: flex-end; justify-content: center;
-    background: linear-gradient(180deg, #f2f2ef 0%, #e6e6e2 100%);
+    background: #fff;
     overflow: hidden;
   }
   .model-wrap { position: relative; height: 96%; display: flex; align-items: flex-end; justify-content: center; }
@@ -76,17 +76,21 @@
     color: var(--muted);
     box-shadow: none;
   }
-  /* 生成中的整页遮罩：盖住模特区+抽屉，生成结束（成功/失败）才撤（产品负责人定） */
+  /* 生成中的提示：只浮一个小加载条，不遮罩、不变暗舞台，周围保持原状 */
   .gen-loading {
-    position: fixed; inset: 0; z-index: 100;
-    display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
-    background: rgba(242,242,239,.72);
-    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 6;
+    display: none; flex-direction: row; align-items: center; justify-content: center; gap: 10px;
+    padding: 10px 16px; border-radius: 999px;
+    max-width: calc(100% - 28px);
+    font-size: 13px; color: var(--ink);
+    background: rgba(255,255,255,.92);
+    box-shadow: 0 4px 18px rgba(16,16,18,.12);
+    pointer-events: none;
   }
   .gen-loading.show { display: flex; }
   .gen-loading .spinner {
-    width: 36px; height: 36px; border-radius: 50%;
-    border: 3px solid rgba(16,16,18,.14); border-top-color: var(--ink);
+    width: 20px; height: 20px; flex: none; border-radius: 50%;
+    border: 2px solid rgba(16,16,18,.14); border-top-color: var(--ink);
     animation: gspin .8s linear infinite;
   }
   .gen-loading .gen-text {

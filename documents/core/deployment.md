@@ -34,15 +34,15 @@ npm start
 | NODE_ENV / DEMO_MODE | 生产使用 production / false |
 | AUTH_SECRET | 至少 24 字符的随机秘密，用于验证码 HMAC；会话在数据库中独立撤销 |
 | PORT / DATA_DIR | 默认端口 8394；数据库和私有媒体持久目录 |
-| OPENROUTER_API_KEY / DASHSCOPE_API_KEY | 模型配置；填入后需配置预算并进行真实供应商联调 |
-| DASHSCOPE_API_BASE | 与账号所属服务匹配的后端地址 |
-| DM_ACCESS_KEY_ID / DM_ACCESS_KEY_SECRET / DM_ACCOUNT / DM_ENDPOINT | 已配置发信账号的邮件服务 |
+| DASHSCOPE_API_KEY | 千问百炼密钥；AI 识别、标签、质检、推荐、试穿和内置去背景全部使用它 |
+| DASHSCOPE_API_BASE | 与账号所属服务匹配的后端地址；百炼业务空间（sk-ws-）要填空间专属域名 |
+| MAIL_HOST / MAIL_PORT / MAIL_USER / MAIL_PASS / MAIL_FROM | 用自己的 SMTP 邮箱发验证码（QQ/163/企业邮/Gmail）。MAIL_PORT 默认 465（SSL）；MAIL_PASS 填邮箱的 SMTP 授权码，不是登录密码；配置了 MAIL_* 就不再需要下面的 DM_* |
+| DM_ACCESS_KEY_ID / DM_ACCESS_KEY_SECRET / DM_ACCOUNT / DM_ENDPOINT | 旧方案：阿里云 DirectMail，仅在未配置 MAIL_* 时使用 |
 | ALLOWED_ORIGINS | 额外网页来源，逗号分隔；APK 来源已内置 |
 | MEDIA_QUOTA_MB | 单账号媒体容量，默认 200 MiB；图片独立上传，单张最多 3 MiB |
-| QUOTA_*_PER_DAY | 各功能次数限制；0 禁用；每日次数与供应商预算同时校验 |
 | ADMIN_TOKEN | 管理统计密钥；不要在共享链接中传递 |
 
-预算变量已完整列入示例，默认全部为 0，真实供应商调用因此关闭。需填写全站/用户日预算及供应商单次保守预留值，单位为整数 micro USD。设置依据见 [M3](../modules/m3-ai.md)；同时配置供应商账户额度。
+次数配额和费用预算已移除：不再有每日次数或 AI 金额上限，服务端不配置任何 AI_MAX_* / QUOTA_* 变量。请自行在千问百炼控制台设置账户额度，避免密钥被滥用。
 
 TRUST_PROXY 只填写实际可信代理 CIDR；未配置时不信任转发头。管理统计通过 Bearer ADMIN_TOKEN 请求头认证，不放在 URL 中。
 
@@ -60,7 +60,7 @@ compose 仅将容器端口绑定到服务器 `127.0.0.1:8394`，由 HTTPS 反向
 
 容器采用 node 用户。保证数据卷可写，限制代理请求大小并与应用 30 MiB 上限协调；对外地址必须能被手机访问。手机中的 localhost 指手机自身，不是开发电脑。
 
-部署后先检查 health，再用测试账号验证邮件、手动衣橱和同步。随后主动确认授权，用少量受控请求核对实际模型、用量及预算。health 的 aiReady 只检查密钥存在，不能作为上线验收。
+部署后先检查 health，再用测试账号验证邮件、手动衣橱和同步。随后主动确认授权，用少量请求核对实际模型与返回结果。health 的 aiReady 只检查密钥存在，不能作为上线验收。
 
 ## 备份与升级
 
@@ -87,6 +87,6 @@ Windows 构建和校验使用 PowerShell 7（pwsh）、Java 21、Android SDK pla
 
 ## 本地 AI 服务接入
 
-本版提供已验证的 adapter 契约，不内置模型。按 [本地 AI 契约](../contracts/local-ai.md) 实现固定服务端地址，填 LOCAL_AI_URL/TOKEN/VERSION/CAPABILITIES 与正预算后重启后端。能力查询只说明配置允许调用，不代表连接验证成功。APK 永远调用衣先知后端；模型密钥和模型地址不下发到 APK。Docker 访问宿主机时不要误用容器自己的 localhost。邮件、HTTPS、正式签名及真实模型联调仍由部署环境验收。
+新界面的照片检查/去背景/试穿默认走后端内置千问 adapter：在 `.env` 填 `LOCAL_AI_URL=qwen://dashscope`、`LOCAL_AI_VERSION`（改模型时同步更新）和 `LOCAL_AI_CAPABILITIES=INSPECT,CUTOUT,TRYON`，再填 `DASHSCOPE_API_KEY` 即可，不需要另起服务，也不再需要任何预算变量。也可以按 [本地 AI 契约](../contracts/local-ai.md) 指向自己的 http(s) adapter，填 LOCAL_AI_URL/TOKEN/VERSION/CAPABILITIES。能力查询只说明配置允许调用，不代表连接验证成功。APK 永远调用衣先知后端；模型密钥和模型地址不下发到 APK。Docker 访问宿主机时不要误用容器自己的 localhost。邮件、HTTPS、正式签名及真实模型联调仍由部署环境验收。
 
 升级1.5.0前备份数据库和媒体，并同步升级客户端；旧客户端缺 clientDataVersion:3 会收到426，不能继续覆盖新归属/原图字段。后端新增 sharp 原生图片依赖，使用 npm ci 安装当前平台包；不要从 Windows 直接复制 node_modules 到 Linux。

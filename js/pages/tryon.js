@@ -48,27 +48,14 @@
     return it.dataUrl || `assets/real/${it.id}.png`;
   }
 
-  /* 舞台底色自动取当前展示图片的边缘颜色，让照片与背景无缝衔接（占满上半屏） */
-  let stageCols = null;
-  function syncStageBg(src) {
-    const im = new Image();
-    im.onload = () => {
-      try {
-        const c = document.createElement("canvas");
-        c.width = im.width; c.height = im.height;
-        const x = c.getContext("2d");
-        x.drawImage(im, 0, 0);
-        const col = (X, Y) => { const d = x.getImageData(X, Y, 1, 1).data; return `rgb(${d[0]},${d[1]},${d[2]})`; };
-        stageCols = [col(3, 3), col(3, im.height - 4)];
-        $(".stage").style.background = `linear-gradient(180deg, ${stageCols[0]} 0%, ${stageCols[1]} 100%)`;
-        /* 页面外围与手机状态栏也跟着照片同色，整页无缝 */
-        $(".app").style.background = stageCols[0];
-        document.body.style.background = stageCols[0];
-        const tm = document.querySelector('meta[name="theme-color"]');
-        if (tm) tm.content = stageCols[0];
-      } catch {}
-    };
-    MediaCache.url(src).then(url=>im.src=url).catch(()=>{});
+  /* 舞台底色固定用页面主题的浅灰，不按图片边缘取色：
+     取色会在图片边缘偏暗时把舞台/整页刷成接近黑色（生成结果图或模特图会触发），
+     所以这里直接清空内联背景，让 CSS 的浅色舞台生效并保持不变。 */
+  let stageCols = [null, null];
+  function syncStageBg() {
+    $(".stage").style.background = "";
+    $(".app").style.background = "";
+    document.body.style.background = "";
   }
 
   /* 舞台渲染：有 AI 生成图用生成图，否则模特图 + 衣服按分类叠放 */
@@ -222,8 +209,8 @@
     canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext("2d");
     const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, stageCols ? stageCols[0] : "#f2f2ef");
-    g.addColorStop(1, stageCols ? stageCols[1] : "#e6e6e2");
+    g.addColorStop(0, "#fff");
+    g.addColorStop(1, "#fff");
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 
     const m = curModel();

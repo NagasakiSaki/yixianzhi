@@ -1,6 +1,6 @@
 const {chromium}=require('@playwright/test'),assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs');
 process.env.NODE_ENV='test';process.env.DEMO_MODE='true';process.env.AUTH_SECRET='product-test-secret-at-least-32-characters';
-for(const k of ['OPENROUTER_API_KEY','DASHSCOPE_API_KEY','DM_ACCESS_KEY_ID','DM_ACCESS_KEY_SECRET'])process.env[k]='';
+for(const k of ['DASHSCOPE_API_KEY','DM_ACCESS_KEY_ID','DM_ACCESS_KEY_SECRET'])process.env[k]='';
 process.env.DATA_DIR=path.resolve('.tooling/tests/product-'+Date.now());
 const app=require('../server/server');
 (async()=>{

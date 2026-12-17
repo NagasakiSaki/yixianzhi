@@ -10,7 +10,7 @@ const AI = {
     const key=LocalState.key,epoch=LocalState.epoch,current=()=>key===LocalState.key&&epoch===LocalState.epoch&&!LocalState.locked;await this.requireCapability(kind);if(!current())throw Error('账号已切换');await Consent.ensure();if(!current())throw Error('账号已切换');
     const encoded=await MediaCache.upload(input,current,{force:true});if(!current())throw Error('资料已切换');let op;
     try{op=await this.submit('/api/ai/operations',{kind,input:encoded});}
-    catch(e){if(!current())throw Error('账号已切换');if(e.code!=='AI_RETRY_REQUIRED'||!confirm('上次任务结果未确认。重试可能再次消耗额度，是否继续？'))throw e;op=await this.submit('/api/ai/operations',{kind,input:encoded,retry:true});}
+    catch(e){if(!current())throw Error('账号已切换');if(e.code!=='AI_RETRY_REQUIRED'||!confirm('上次任务结果未确认。重试会再次调用 AI 服务，是否继续？'))throw e;op=await this.submit('/api/ai/operations',{kind,input:encoded,retry:true});}
     if(!current())throw Error('账号已切换');const id=op.operationId;Store.set({pendingOperations:[...new Set([...(Store.get().pendingOperations||[]),id])]});await LocalState.flush();
     for(let i=0;i<240;i++){
       if(!current())throw Error('任务已提交，可在试穿记录中查看');
@@ -23,9 +23,9 @@ const AI = {
     try{const r=await AppAPI.request('/api/ai/capabilities');if(!r.ok)throw Error();return (await r.json()).capabilities;}catch{return Object.fromEntries(['TRYON','CUTOUT','INSPECT','RECOMMEND'].map(k=>[k,{available:false,reason:'AI 服务暂时无法连接'}]));}},
   async requireCapability(kind){const guard=this.guard(),cap=(await this.capabilities())[kind];guard();if(!cap?.available)throw Error(cap?.reason||'此 AI 功能暂不可用');},
   async inspect(image,purpose,target){const r=await this.operation('INSPECT',{image,purpose,target});if(r.inspection!=='passed')throw Error((r.inspection==='needs_selection'?'照片里有多件衣物或多个人，请换一张只拍一件衣服或一个人的照片。':'这张照片不适合继续处理。')+(r.reason||''));return r.operationId;},
-  async cutout(item){const guard=this.guard();await this.requireCapability('CUTOUT');guard();if(!confirm('先检查照片，再去背景；这两步都可能消耗额度。有可复用的检查结果时会直接使用；重新检查仍可能消耗额度。继续？'))throw Object.assign(Error('已取消'),{handled:true});
+  async cutout(item){const guard=this.guard();await this.requireCapability('CUTOUT');guard();if(!confirm('将直接对这件衣物去背景。继续？'))throw Object.assign(Error('已取消'),{handled:true});
     const key=LocalState.key,epoch=LocalState.epoch;await CloudSync.run();if(key!==LocalState.key||epoch!==LocalState.epoch||LocalState.locked)throw Error('账号已切换');
-    const input={image:item.originalImage||item.dataUrl,purpose:'garment',target:item.cat,itemId:item.id};input.inspectionId=await this.inspect(input.image,'garment',item.cat);if(key!==LocalState.key||epoch!==LocalState.epoch||LocalState.locked)throw Error('账号已切换');return this.operation('CUTOUT',input);},
+    const input={image:item.originalImage||item.dataUrl,purpose:'garment',target:item.cat,itemId:item.id};if(key!==LocalState.key||epoch!==LocalState.epoch||LocalState.locked)throw Error('账号已切换');return this.operation('CUTOUT',input);},
   _online: null,   // 后端是否在线（null=未探测）
 
   async _post(path, body, timeout = 30000) {
@@ -50,7 +50,7 @@ const AI = {
       if (!resp.ok) {
         const data = await resp.json().catch(() => ({}));
         const err = new Error(data.error || ("HTTP " + resp.status));
-        /* 未登录(401)/额度用完(429)：这里统一 toast 并标记 handled，
+        /* 未登录(401)/请求被拒(429)：这里统一 toast 并标记 handled，
            页面 catch 里请判 e.handled 再决定要不要再报通用失败提示（防覆盖） */
         if (resp.status === 401 || resp.status === 429) {
           toast(data.error || "请先登录后使用 AI 功能");
@@ -99,14 +99,14 @@ const AI = {
      离线 → { local }：无后台队列，返回本地模拟结果，调用方即时入橱 */
   async segmentStart(image, requestId = crypto.randomUUID()) {
     if (!AppAPI.demo) {
-      const key=LocalState.key,epoch=LocalState.epoch,current=()=>key===LocalState.key&&epoch===LocalState.epoch&&!LocalState.locked;await Consent.ensure();if(!current())throw Error('账号已切换');const encoded=await MediaCache.upload({image},current,{force:true});if(!current())throw Error('账号已切换');try{return await this.submit('/api/segment/start',{...encoded,requestId});}catch(e){if(e.code!=='AI_RETRY_REQUIRED'||!confirm('上次整理未完成。重新提交可能消耗额度，继续吗？'))throw e;return this.submit('/api/segment/start',{...encoded,requestId,retry:true});}
+      const key=LocalState.key,epoch=LocalState.epoch,current=()=>key===LocalState.key&&epoch===LocalState.epoch&&!LocalState.locked;await Consent.ensure();if(!current())throw Error('账号已切换');const encoded=await MediaCache.upload({image},current,{force:true});if(!current())throw Error('账号已切换');try{return await this.submit('/api/segment/start',{...encoded,requestId});}catch(e){if(e.code!=='AI_RETRY_REQUIRED'||!confirm('上次整理未完成。重新提交会再次调用 AI 服务，继续吗？'))throw e;return this.submit('/api/segment/start',{...encoded,requestId,retry:true});}
     }
     return { local: { image, items: [{ image, category: "上衣", name: "我的单品" }], mock: true } };
   },
 
   /* 拆分单件重试：把任务里 fail 的一件重新排队，进度由轮询接管 */
   async segmentRetry(jobId, index) {
-    const guard=this.guard();await Consent.ensure();guard();if(!confirm('重试可能再次消耗额度，继续吗？'))throw Object.assign(Error('已取消'),{handled:true});return await this.submit('/api/segment/retry',{jobId,index});
+    const guard=this.guard();await Consent.ensure();guard();if(!confirm('重试会再次调用 AI 服务，继续吗？'))throw Object.assign(Error('已取消'),{handled:true});return await this.submit('/api/segment/retry',{jobId,index});
   },
 
   /* ---------- ② 虚拟试穿 ----------
@@ -116,11 +116,9 @@ const AI = {
     if (!AppAPI.demo) {
       try {
         await this.requireCapability('TRYON');entryGuard();
-        if(!confirm('先检查人物照和所选衣物，再生成试穿图。最多 '+(items.length+1)+' 次照片检查和 1 次生成，均可能消耗额度。有可复用的结果时会直接使用；重新检查或生成仍可能消耗额度。继续？'))throw Object.assign(Error('已取消'),{handled:true});
+        if(!confirm('将用当前模特和所选衣物直接生成试穿图。继续？'))throw Object.assign(Error('已取消'),{handled:true});
         const key=LocalState.key,epoch=LocalState.epoch,current=()=>key===LocalState.key&&epoch===LocalState.epoch&&!LocalState.locked;
-        const inspectionId=await this.inspect(modelImage,'person','full_body');const checked=[];
-        for(const item of items){if(!current())throw Error('账号已切换');checked.push({...item,inspectionId:await this.inspect(item.image,'garment',item.category)});}if(!current())throw Error('账号已切换');
-        return await this.operation("TRYON", {modelImage,items:checked,...meta,inspectionId});
+        return await this.operation("TRYON", {modelImage,items,...meta});
       } catch (e) {
         /* 后端在线但本次请求失败（网络闪断/服务重启/5xx）＝真失败，
            不带 mock——mock 只标记"无密钥/后端不在线"的预期降级 */

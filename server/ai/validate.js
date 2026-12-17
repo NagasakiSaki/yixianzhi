@@ -4,19 +4,19 @@
    输入 req：{ image: "data:image/...;base64,..." }   用户上传的个人照片
    输出    ：{ pass, fail_reasons, primary_reason, confidence, short_observation }
 
-   当前模型：OpenRouter · qwen3.6-flash（视觉版），见 config.js MODELS.qc
+   当前模型：DashScope（千问百炼）· qwen-flash（文字模型），见 config.js MODELS.qc
    替换模型：改 config.js 的 MODELS.qc 即可；提示词在 prompts.js
    ============================================================ */
 
-const { OPENROUTER_API_KEY, MODELS } = require("./config");
-const { chat, imageMessage, parseJson } = require("./openrouter");
+const { DASHSCOPE_API_KEY, MODELS } = require("./config");
+const { chat, imageMessage, parseJson } = require("./dashscope");
 const { QC_PROMPT } = require("./prompts");
 
 module.exports = async function validate(req) {
   if (!req || !req.image) throw new Error("缺少 image 参数");
 
   /* 没配密钥时放行（本地演示模式） */
-  if (!OPENROUTER_API_KEY) {
+  if (!DASHSCOPE_API_KEY) {
     return { pass: true, fail_reasons: [], primary_reason: "", confidence: 1, mock: true };
   }
 
